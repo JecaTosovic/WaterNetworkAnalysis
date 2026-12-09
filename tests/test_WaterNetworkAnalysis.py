@@ -9,6 +9,7 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 from ConservedWaterSearch.water_clustering import WaterClustering
+from MDAnalysis.lib.mdamath import triclinic_vectors
 
 from WaterNetworkAnalysis import (
     align_and_extract_waters,
@@ -20,6 +21,7 @@ from WaterNetworkAnalysis import (
     make_results_pdb_MDA,
     read_results_and_make_pdb,
 )
+from WaterNetworkAnalysis.WaterNetworkAnalysis import _pbc_transformation
 
 DATA = Path(__file__).parent / "data"
 TPR = str(DATA / "testtopgromacs.tpr")
@@ -306,7 +308,7 @@ def test_align_mda_every():
     aligned = mda.Universe(TPR, "aligned_trajectory.xtc")
     assert len(aligned.trajectory) == len(mda.Universe(TPR, XTC).trajectory[::2])
     # no subsampled copy of the input is written next to it
-    assert not list(DATA.glob("*_every_*"))
+    assert not list(DATA.glob("testtrjgromacs_every_*"))
 
 
 def test_align_trajectory_validates_before_writing():
@@ -335,11 +337,127 @@ def test_align_mda_keeps_chain_ids():
 
 
 def test_align_and_extract_waters():
-    # the raw test trajectory has waters split over the box; this one is whole
-    center = get_center_of_selection("resname UBX", ALIGNED_XTC, TPR)
-    ox, H = align_and_extract_waters(center, ALIGNED_XTC, "aligned.xtc", "align.pdb", TPR)
+    # raw trajectory; the centre is taken from frame 0, the align target
+    site = get_selection_string_from_resnums(ACTIVE_SITE_RESNUMS)
+    center = get_center_of_selection(site, XTC, TPR)
+    ox, H = align_and_extract_waters(
+        center, XTC, "aligned.xtc", "align.pdb", TPR, align_target=0
+    )
     assert len(ox) > 0
     assert H.shape == (2 * len(ox), 3)
+
+
+def _max_bond(atomgroup):
+    b = atomgroup.bonds.to_indices()
+    p = atomgroup.universe.atoms.positions
+    return np.linalg.norm(p[b[:, 0]] - p[b[:, 1]], axis=1).max()
+
+
+@pytest.mark.parametrize("pbc", [True, False])
+def test_align_raw_trajectory_pbc(pbc):
+    # frame 4 of the raw trajectory has the protein split over the box
+    align_trajectory(
+        XTC, "aligned.xtc", "align.pdb", topology=TPR, align_target=0, pbc=pbc
+    )
+    u = mda.Universe(TPR, "aligned.xtc")
+    protein = u.select_atoms("protein")
+    reference = mda.Universe("align.pdb").select_atoms("protein").positions
+    waters = u.select_atoms("resname SOL")
+    max_bonds = []
+    for _ in u.trajectory:
+        max_bonds.append(_max_bond(protein))
+        if pbc:
+            assert np.sqrt(((protein.positions - reference) ** 2).sum(1).mean()) < 5
+            assert _max_bond(waters) < 1.2
+    assert (max(max_bonds) < 2.5) == pbc
+
+
+def test_align_pbc_translation_invariance():
+    # the same simulation written with the site at the box corner and atoms
+    # wrapped into the box must give the same waters
+    u = mda.Universe(TPR, XTC)
+    ligand = u.select_atoms("resname UBX")
+    with mda.Writer("shifted.xtc", u.atoms.n_atoms) as w:
+        for _ in u.trajectory:
+            u.atoms.translate(-ligand.center_of_geometry())
+            u.atoms.wrap()
+            w.write(u.atoms)
+    align_trajectory(XTC, "aligned.xtc", "align.pdb", topology=TPR, align_target=0)
+    align_trajectory(
+        "shifted.xtc", "shifted_aligned.xtc", "align.pdb", topology=TPR, align_target=None
+    )
+    center = get_center_of_selection("resname UBX", "align.pdb")
+    ox, _ = extract_waters_from_trajectory(center, "aligned.xtc", TPR)
+    ox_shifted, _ = extract_waters_from_trajectory(center, "shifted_aligned.xtc", TPR)
+    assert len(ox) > 0
+    # every water has a partner within xtc precision; waters on the sphere
+    # surface may flip in or out by rounding
+    for a, b in ((ox, ox_shifted), (ox_shifted, ox)):
+        partner = np.linalg.norm(a[:, None] - b[None], axis=2).min(axis=1)
+        surface = np.abs(np.linalg.norm(a - center, axis=1) - 12.0) < 0.1
+        assert (partner[~surface] < 0.1).all()
+
+
+def _chains_and_waters(box, bonds, rng):
+    """Two 20-bead chains (3 A apart) along a cell diagonal, random waters."""
+    tv = triclinic_vectors(np.array(box, dtype=np.float32))
+    nb, nw = 40, 2000
+    u = mda.Universe.empty(
+        nb + 3 * nw,
+        n_residues=nb + nw,
+        atom_resindex=np.r_[np.arange(nb), nb + np.repeat(np.arange(nw), 3)],
+        trajectory=True,
+    )
+    u.add_TopologyAttr("name", ["CA"] * nb + ["OW", "HW1", "HW2"] * nw)
+    u.add_TopologyAttr("resname", ["ALA"] * nb + ["SOL"] * nw)
+    u.add_TopologyAttr("resid", np.arange(1, nb + nw + 1))
+    axis = tv.sum(axis=0) / np.linalg.norm(tv.sum(axis=0))
+    beads = np.r_[np.arange(20), 22 + np.arange(20)][:, None] * axis
+    oxygens = rng.random((nw, 3)) @ tv
+    u.atoms.positions = np.r_[beads, (oxygens[:, None] + WATER).reshape(-1, 3)]
+    u.dimensions = box
+    if bonds:
+        chain = [(i, i + 1) for i in range(nb - 1) if i != 19]
+        water = [(o, o + h) for o in range(nb, nb + 3 * nw, 3) for h in (1, 2)]
+        u.add_TopologyAttr("bonds", chain + water)
+    return u, tv
+
+
+@pytest.mark.parametrize("bonds", [True, False])
+@pytest.mark.parametrize(
+    "box",
+    [[50, 50, 50, 90, 90, 90], [50, 50, 50, 70.53, 109.47, 70.53]],
+    ids=["cubic", "truncated-octahedron"],
+)
+def test_pbc_transformation_synthetic(box, bonds):
+    rng = np.random.default_rng(0)
+    u, tv = _chains_and_waters(box, bonds, rng)
+    site = u.select_atoms("resid 36:40")
+    oxygens = u.select_atoms("name OW")
+    # waters within 10 A of the site, over all periodic images
+    images = np.array(np.meshgrid(*[range(-2, 3)] * 3)).reshape(3, -1).T @ tv
+    shifted = oxygens.positions[:, None] + images - site.center_of_geometry()
+    expected = set(oxygens.ix[np.linalg.norm(shifted, axis=2).min(axis=1) < 10])
+    # raw MD output: arbitrary origin, every atom wrapped into the box
+    u.atoms.translate(rng.random(3) @ tv)
+    u.atoms.wrap()
+    _pbc_transformation(u, "resname ALA", "resid 36:40")(u.trajectory.ts)
+    beads = u.select_atoms("resname ALA").positions
+    assert np.linalg.norm(np.diff(beads, axis=0), axis=1).max() < 3.5
+    o, h1, h2 = (u.select_atoms(f"name {n}").positions for n in ("OW", "HW1", "HW2"))
+    assert np.linalg.norm(h1 - o, axis=1).max() < 1.2
+    assert np.linalg.norm(h2 - o, axis=1).max() < 1.2
+    c = site.center_of_geometry()
+    found = u.select_atoms(f"name OW and point {c[0]} {c[1]} {c[2]} 10", periodic=False)
+    assert set(found.ix) == expected
+
+
+def test_pbc_transformation_without_box():
+    u = mda.Universe(_write_waters("w.pdb"))
+    assert u.dimensions is None
+    before = u.atoms.positions.copy()
+    _pbc_transformation(u, "resid 1")(u.trajectory.ts)
+    npt.assert_array_equal(u.atoms.positions, before)
 
 
 def test_align_probis_requires_executable():
