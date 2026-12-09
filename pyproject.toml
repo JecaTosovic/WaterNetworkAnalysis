@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>64.0.0", "wheel"]
+requires = ["setuptools>=77.0.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -13,7 +13,8 @@ authors = [
 ]
 description = "Set of tools for input preparation for conserved water search from MD trajectories (gromacs, amber) and their analysis"
 readme = { file = "README.rst", content-type = "text/x-rst" }
-license = { file = "LICENSE" }
+license = "GPL-2.0-or-later"
+license-files = ["LICENSE"]
 keywords = [
     "simulation",
     "analysis",

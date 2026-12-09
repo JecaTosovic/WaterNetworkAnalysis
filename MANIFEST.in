@@ -2,4 +2,5 @@ include LICENSE
 include MANIFEST.in
 
 graft WaterNetworkAnalysis
+graft tests
 global-exclude *.py[cod] __pycache__ *.so
