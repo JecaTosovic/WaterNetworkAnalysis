@@ -188,6 +188,14 @@ def test_get_center_of_selection():
     npt.assert_allclose(cc, sel.center(None))
 
 
+@pytest.mark.parametrize(
+    "function", [calculate_oxygen_density_map, extract_waters_from_trajectory]
+)
+def test_every_must_be_positive(function):
+    with pytest.raises(ValueError, match="every"):
+        function(np.zeros(3), ALIGNED_XTC, TPR, every=0)
+
+
 def test_empty_selections_raise():
     with pytest.raises(ValueError, match="matches no atoms"):
         get_center_of_selection("resname NOPE", PROTEIN_PDB)
@@ -343,6 +351,14 @@ def test_align_mda_keeps_chain_ids():
     )
     original = mda.Universe(PROTEIN_PDB).atoms.chainIDs
     npt.assert_array_equal(mda.Universe("target.pdb").atoms.chainIDs, original)
+
+
+def test_align_target_defaults_to_first_frame():
+    # the frame get_center_of_selection reads; the protein is whole there
+    align_trajectory(XTC, "aligned.xtc", "align.pdb", topology=TPR)
+    raw = mda.Universe(TPR, XTC).select_atoms("protein").positions
+    target = mda.Universe("align.pdb").select_atoms("protein").positions
+    npt.assert_allclose(target, raw, atol=1e-3)
 
 
 def test_align_and_extract_waters():

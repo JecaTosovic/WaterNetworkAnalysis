@@ -76,15 +76,17 @@ The following example shows how to use **WaterNetworkAnalysis** to prepare a MD 
    aligned_snap = "aligned.pdb"
    # distance to select water molecules around
    distance = 12.0
-   # align the trajectory and save the alignment reference configuration
+   # define active site by aminoacid residue numbers
+   active_site_resnums = [111, 112, 113, 122, 133, 138, 139, 142, 143, 157, 166, 167, 169, 170, 203, 231, 232, 238]
+   # align the trajectory and save the alignment reference configuration;
+   # waters are placed at their periodic image nearest the active site
    align_trajectory(
        trajectory=trajectory,
        topology=topology,
        align_target_file_name=aligned_snap,
        output_trj_file=alignedtrj,
+       pbc_center=get_selection_string_from_resnums(active_site_resnums),
    )
-   # define active site by aminoacid residue numbers
-   active_site_resnums = [111, 112, 113, 122, 133, 138, 139, 142, 143, 157, 166, 167, 169, 170, 203, 231, 232, 238]
    # find centre of the active site in aligned trajectory
    selection_centre = get_center_of_selection(
        get_selection_string_from_resnums(active_site_resnums),

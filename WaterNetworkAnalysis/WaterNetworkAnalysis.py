@@ -206,7 +206,8 @@ def calculate_oxygen_density_map(
             returns MDA Density object containing the density map
 
     Raises:
-        ValueError: if no water oxygens are found around ``selection_center``.
+        ValueError: if ``every`` is not positive or no water oxygens are
+            found around ``selection_center``.
 
     Example::
 
@@ -220,6 +221,9 @@ def calculate_oxygen_density_map(
             trajectory="trajectory.pdb",
         )
     """
+    if every < 1:
+        msg = "every must be a positive integer"
+        raise ValueError(msg)
     if topology:
         u: mda.Universe = mda.Universe(topology, trajectory)
     else:
@@ -263,7 +267,7 @@ def calculate_oxygen_density_map(
     # Put smoothed density into a Density object
     smoothed_density_obj = Density(
         grid=smoothed_density,
-        edges=D._edges,
+        edges=D.results.density.edges,
         parameters={"isDensity": True},
     )
     smoothed_density_obj.export(output_name, type="double")
@@ -447,8 +451,9 @@ def extract_waters_from_trajectory(
             If ``extract_only_O`` is True, returns only oxygen coordinates.
 
     Raises:
-        ValueError: if no waters are found around ``selection_center`` or a
-            water does not have exactly two hydrogens.
+        ValueError: if ``every`` is not positive, no waters are found around
+            ``selection_center`` or a water does not have exactly two
+            hydrogens.
 
     Example::
 
@@ -464,6 +469,9 @@ def extract_waters_from_trajectory(
             topology = 'topology.tpr'
         )
     """
+    if every < 1:
+        msg = "every must be a positive integer"
+        raise ValueError(msg)
     if topology:
         u = mda.Universe(topology, trajectory)
     else:
@@ -753,7 +761,7 @@ def align_trajectory(
     topology: str | None = None,
     every: int = 1,
     align_mode: str = "mda",
-    align_target: int | None = -1,
+    align_target: int | None = 0,
     align_selection: str = "protein",
     probis_exec: str | None = None,
     pbc: bool = True,
@@ -775,7 +783,8 @@ def align_trajectory(
         (``pbc=True``). For a trajectory that is already fitted, e.g. with
         ``gmx trjconv -fit`` or by an earlier alignment, this moves waters to
         wrong periodic images and changes the extracted waters without any
-        error: pass ``pbc=False`` for such input.
+        error: pass ``pbc=False`` for such input. ``align_target`` defaults
+        to the first frame (0) instead of the last (-1).
 
     By default (``pbc=True``) periodic wrapping is undone frame by frame
     before aligning, using an MDAnalysis on-the-fly transformation: the
@@ -822,7 +831,7 @@ def align_trajectory(
             align target is read from the ``align_target_file_name``. If a
             number is given uses the given snapshot of the trajectory as
             the align target. If -1 uses the last snapshot. Defaults to
-            -1.
+            0, the frame :py:meth:`get_center_of_selection` reads.
         align_selection (str, optional): Selection to align to. Defaults
             to "protein".
         probis_exec (str | None, optional): location of probis
@@ -917,7 +926,7 @@ def align_and_extract_waters(
     topology: str | None = None,
     every: int = 1,
     align_mode: str = "mda",
-    align_target: int | None = -1,
+    align_target: int | None = 0,
     align_selection: str = "protein",
     probis_exec: str | None = None,
     dist: float = 12.0,
@@ -940,7 +949,8 @@ def align_and_extract_waters(
         that is already fitted, e.g. with ``gmx trjconv -fit`` or by an
         earlier alignment, this moves waters to wrong periodic images and
         changes the extracted waters without any error: pass ``pbc=False``
-        for such input.
+        for such input. ``align_target`` defaults to the first frame (0)
+        instead of the last (-1).
 
     Args:
         center_for_water_selection (np.ndarray): Coordiantes
@@ -969,7 +979,8 @@ def align_and_extract_waters(
             the align target is read from the align_target_file_name.
             If a number is given uses the given snapshot of the
             trajectory as the align target. If -1 uses the last
-            snapshot. Defaults to -1.
+            snapshot. Defaults to 0, the frame
+            :py:meth:`get_center_of_selection` reads.
         align_selection (str, optional): Selection to align to. Defaults
             to "protein".
         probis_exec (str | None, optional): location of probis
