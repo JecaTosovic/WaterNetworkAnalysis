@@ -175,6 +175,19 @@ def test_align_mda_every(tmp_path):
     assert len(subsampled.trajectory) == len(full.trajectory[::2])
 
 
+def test_align_mda_every_output_name_collision(tmp_path):
+    output = tmp_path / "testtrjgromacs_every_2.xtc"
+    with pytest.raises(Exception, match="subsampled trajectory"):
+        align_trajectory(
+            trajectory=str(tmp_path / "testtrjgromacs.xtc"),
+            output_trj_file=str(output),
+            align_target_file_name=str(tmp_path / "align.pdb"),
+            topology="tests/data/testtopgromacs.tpr",
+            every=2,
+        )
+    assert not output.exists()
+
+
 @pytest.mark.xfail(reason="ProBiS alignment requires ProBiS installation")
 def test_align_probis():
     align_trajectory(

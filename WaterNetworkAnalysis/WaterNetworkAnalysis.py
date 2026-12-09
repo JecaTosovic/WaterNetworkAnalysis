@@ -786,6 +786,14 @@ def align_trajectory(
             "trajectory, topology or align_target_file_name"
         )
         raise Exception(exception_string)
+    stem, ext = os.path.splitext(trajectory)
+    subsampled_trj_file: str = f"{stem}_every_{every}{ext}"
+    if every > 1 and subsampled_trj_file in {output_trj_file, align_target_file_name}:
+        exception_string = (
+            "output_trj_file and align_target_file_name cannot be "
+            f"{subsampled_trj_file}, it is used for the subsampled trajectory"
+        )
+        raise Exception(exception_string)
     if align_target_file_name in {trajectory, topology}:
         exception_string = (
             "align_target_file_name name cannot be the same as trajectory or topology"
@@ -865,8 +873,7 @@ def align_trajectory(
         wr = ref.atoms
         wr.write(align_target_file_name, frames=ref.trajectory[[align_target]])
     if every > 1:
-        stem, ext = os.path.splitext(trajectory)
-        unaligned_trj_file: str = f"{stem}_every_{every}{ext}"
+        unaligned_trj_file: str = subsampled_trj_file
         with mda.Writer(unaligned_trj_file, multiframe=True) as W:
             for _ in mob.trajectory[::every]:
                 W.write(mob.atoms)
