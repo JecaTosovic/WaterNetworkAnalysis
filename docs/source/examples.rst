@@ -77,9 +77,9 @@ Apart from direct visualisation from the :py:class:`WaterClustering` class funct
        waterO=WC.waterO,
        waterH1=WC.waterH1,
        waterH2=WC.waterH2,
-       output_fname="visualisation.pdb"
+       output_fname="visualisation.pdb",
        protein_file=aligned_snap,
-       mode="cathegorise"
+       mode="categorise"
    )
 
 
@@ -90,10 +90,9 @@ or from previously saved files using the convenience function :py:meth:`WaterNet
    from WaterNetworkAnalysis import read_results_and_make_pdb
    read_results_and_make_pdb(
        fname=res_fname,
-       typefname=res_type_fname,
-       output_fname="visualisation.pdb"
+       output_fname="visualisation.pdb",
        protein_file=aligned_snap,
-       mode="cathegorise"
+       mode="categorise"
    )
 
 Alignment and extraction of waters in a single step

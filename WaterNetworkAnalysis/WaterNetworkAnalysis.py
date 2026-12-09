@@ -1,21 +1,26 @@
 from __future__ import annotations
 
+import glob
+import io
 import os
-import stat
+import shlex
+import shutil
+import subprocess
+import tempfile
 
-import MDAnalysis
 import MDAnalysis as mda
-import MDAnalysis.analysis
 import MDAnalysis.analysis.align
-import MDAnalysis.core.topologyattrs
 import numpy as np
 from ConservedWaterSearch.utils import (
     get_orientations_from_positions,
     read_results,
 )
 from MDAnalysis.analysis.density import Density, DensityAnalysis
-from MDAnalysis.topology.guessers import guess_types
+from MDAnalysis.guesser.default_guesser import DefaultGuesser
 from scipy.ndimage import gaussian_filter
+
+# residue names written for each water type in "categorise" mode
+_CATEGORY_RESNAMES = {"FCW": "FCW", "HCW": "HCW", "WCW": "WCW", "onlyO": "OCW"}
 
 
 def generate_water_selection_string():
@@ -55,8 +60,8 @@ def generate_water_selection_string():
         "T4P",
     ]
 
-    # Creating the selection string
-    return " or ".join(f"resname {resname}" for resname in water_resnames)
+    # a single keyword, so it can be combined with "and" safely
+    return "resname " + " ".join(water_resnames)
 
 
 def get_selection_string_from_resnums(
@@ -76,6 +81,9 @@ def get_selection_string_from_resnums(
     Returns:
         str: selection command in form of a string
 
+    Raises:
+        ValueError: if ``resids`` is empty or ``selection_type`` is unknown.
+
     Example::
 
         # list of resids
@@ -83,31 +91,24 @@ def get_selection_string_from_resnums(
         get_selection_string_from_resnums(resids, selection_type =
         "PYMOL")
     """
-    selection: str = ""
-    for i in resids:
-        if selection_type == "MDA":
-            selection += "resnum " + str(i) + " or "
-        if selection_type == "PYMOL":
-            selection += str(i) + "+"
-        if selection_type == "PROBIS":
-            selection += str(i) + ","
-        if selection_type == "NGLVIEW":
-            selection += str(i) + " or "
-    if selection_type in ("MDA", "NGLVIEW"):
-        selection = selection[: len(selection) - 3]
+    if len(resids) == 0:
+        msg = "resids must not be empty"
+        raise ValueError(msg)
+    ids = [str(i) for i in resids]
+    if selection_type == "MDA":
+        return " or ".join(f"resnum {i}" for i in ids)
+    if selection_type == "NGLVIEW":
+        return " or ".join(ids)
     if selection_type == "PYMOL":
-        selection = selection[: len(selection) - 1]
-        selection = "resi " + selection
+        return "resi " + "+".join(ids)
     if selection_type == "PROBIS":
-        selection = selection[: len(selection) - 1]
-        selection = (
-            ' -motif1 "[:A and ('
-            + selection
-            + ')]" -motif2 "[:A and ('
-            + selection
-            + ')]" '
-        )
-    return selection
+        motif = ",".join(ids)
+        return f' -motif1 "[:A and ({motif})]" -motif2 "[:A and ({motif})]" '
+    msg = (
+        f"unknown selection_type {selection_type!r}, must be one of "
+        "MDA, PYMOL, PROBIS or NGLVIEW"
+    )
+    raise ValueError(msg)
 
 
 def get_center_of_selection(
@@ -129,18 +130,39 @@ def get_center_of_selection(
         np.ndarray:
             returns array that contains coordinates of center of selection
 
+    Raises:
+        ValueError: if the selection matches no atoms.
+
     Example::
 
         # find center of active site defined by residue ids
         resids = [8,12,143,144]
-        get_center_of_selection(get_selection_string_from_resnums(resids))
+        get_center_of_selection(
+            get_selection_string_from_resnums(resids),
+            trajectory="trajectory.xtc",
+            topology="topology.tpr",
+        )
     """
     if topology:
         u: mda.Universe = mda.Universe(topology, trajectory)
     else:
         u = mda.Universe(trajectory)
     s: mda.AtomGroup = u.select_atoms(selection)
+    if len(s) == 0:
+        msg = f"selection {selection!r} matches no atoms"
+        raise ValueError(msg)
     return s.center(None)
+
+
+def _ensure_elements(u: mda.Universe) -> None:
+    """Guess elements from atom names for atoms that have none."""
+    if not hasattr(u.atoms, "elements"):
+        u.guess_TopologyAttrs(to_guess=["elements"])
+        return
+    # PDB readers leave unknown elements (e.g. deuterium) blank
+    blank = u.atoms[u.atoms.elements == ""]
+    if len(blank):
+        blank.elements = DefaultGuesser(u).guess_types(blank.names)
 
 
 def calculate_oxygen_density_map(
@@ -182,14 +204,19 @@ def calculate_oxygen_density_map(
         Density:
             returns MDA Density object containing the density map
 
+    Raises:
+        ValueError: if no water oxygens are found around ``selection_center``.
+
     Example::
 
         # Generate water oxygen density map near active site
-        resids = [8,12,143,144] calculate_oxygen_density_map(
+        resids = [8,12,143,144]
+        calculate_oxygen_density_map(
             get_center_of_selection(
-                get_selection_string_from_resnums(resids)), trajectory =
-                'trajectory.pdb'
-            )
+                get_selection_string_from_resnums(resids),
+                trajectory="trajectory.pdb",
+            ),
+            trajectory="trajectory.pdb",
         )
     """
     if topology:
@@ -202,13 +229,7 @@ def calculate_oxygen_density_map(
         water_selection = "resname " + SOL
     if OW is None:
         oxygen_selection = "element O"
-        guessed_and_read_props = [
-            type(i)
-            for i in list(u._topology.read_attributes)
-            + list(u._topology.guessed_attributes)
-        ]
-        if MDAnalysis.core.topologyattrs.Elements not in guessed_and_read_props:
-            u.add_TopologyAttr("elements", guess_types(u.atoms.names))
+        _ensure_elements(u)
     else:
         oxygen_selection = "name " + OW
     ss: mda.AtomGroup = u.select_atoms(
@@ -218,6 +239,7 @@ def calculate_oxygen_density_map(
             f"{dist}"
         ),
         updating=True,
+        periodic=False,
     )
     D: DensityAnalysis = DensityAnalysis(
         ss,
@@ -228,6 +250,9 @@ def calculate_oxygen_density_map(
         zdim=dist * 2,
     )
     D.run(step=every)
+    if D.results.density.grid.sum() == 0:
+        msg = f"no water oxygens found within {dist} Angstrom of {selection_center}"
+        raise ValueError(msg)
     # oxygen vdw radius
     vdw_radius = 1.52
     sigma = vdw_radius / delta
@@ -249,7 +274,7 @@ def make_results_pdb_MDA(
     waterO: np.ndarray,
     waterH1: np.ndarray,
     waterH2: np.ndarray,
-    output_fname: str,
+    output_fname: str | None,
     protein_file: str | None = None,
     ligand_name: str | None = None,
     mode: str = "SOL",
@@ -270,10 +295,13 @@ def make_results_pdb_MDA(
         waterO (np.ndarray): numpy array containing coordinates
             of conserved waters' oxygens.
         waterH1 (np.ndarray): numpy array containing coordinates
-            of conserved waters' first hydrogen
+            of conserved waters' first hydrogen. Waters with an empty
+            entry (or all waters, if ``waterH1`` is empty) are written
+            as oxygen only.
         waterH2 (np.ndarray): numpy array containing coordinates
             of conserved waters' second hydrogen
-        output_fname (str): name of the output pdb file. Must end in '.pdb'.
+        output_fname (str | None): name of the output pdb file. Must end in
+            '.pdb'. If None, ``final_results_<mode>.pdb`` is used.
         protein_file (str | None, optional): file which contains protein
             and ligand. It should be aligned in the same way as the
             trajectory used for calculation of conserved waters. If None no
@@ -287,99 +315,84 @@ def make_results_pdb_MDA(
                   visualisation softwares can recognise them as waters. No
                   distinction is made between different types of conserved
                   waters.
-                - "cathegorise" - cathegorises the waters according to
-                  hydrogen orienation into fully conserved (FCW),
-                  half-coserved (HCW) and weakly conserved (WCW). This mode
-                  makes visualisers not able to recognise the waters as
-                  water/sol but usefull for interpreting results.
+                - "categorise" (or "cathegorise") - categorises the waters
+                  according to hydrogen orienation into fully conserved (FCW),
+                  half-coserved (HCW) and weakly conserved (WCW). Oxygen only
+                  waters (onlyO) are named OCW. This mode makes visualisers
+                  not able to recognise the waters as water/sol but usefull
+                  for interpreting results.
 
+    Raises:
+        ValueError: for an unknown ``mode`` or water type, or if
+            ``ligand_name`` matches no atoms in ``protein_file``.
 
     Example::
 
         # Generate pdb results file
         make_results_pdb_MDA(
-            *cws.utils.read_results(),
+            *cws.utils.read_results("results.dat"),
             output_fname = 'results.pdb',
-            mode = 'cathegorise'
+            mode = 'categorise'
         )
     """
-    rescntr: int = 2
+    if mode not in ("SOL", "categorise", "cathegorise"):
+        msg = f"unknown mode {mode!r}, must be SOL or categorise"
+        raise ValueError(msg)
+    if mode == "SOL":
+        resnames = ["SOL"] * len(water_type)
+    else:
+        unknown = set(water_type) - _CATEGORY_RESNAMES.keys()
+        if unknown:
+            msg = f"unknown water types {sorted(unknown)}"
+            raise ValueError(msg)
+        resnames = [_CATEGORY_RESNAMES[t] for t in water_type]
+    groups: list[mda.AtomGroup] = []
     if protein_file is not None:
         us: mda.Universe = mda.Universe(protein_file)
-        protein: mda.AtomGroup = us.select_atoms("protein")
-        # TODO for multiple confs
-        ligand: list = []
+        groups.append(us.select_atoms("protein"))
         if ligand_name:
-            ligand.append(us.select_atoms("resname " + str(ligand_name)))
-            # ne radi?
-            # if (ligand[0]==None):
-            #    print ("no ligand with given name "+str(ligand_name))
-        rescntr += len(ligand) + len(protein.residues)
+            ligand = us.select_atoms("resname " + str(ligand_name))
+            if len(ligand) == 0:
+                msg = f"no ligand with residue name {ligand_name} in {protein_file}"
+                raise ValueError(msg)
+            groups.append(ligand)
+        groups = [g for g in groups if len(g)]
+    # number waters after the protein and ligand so their resids do not clash
+    first_resid = max((g.resids.max() for g in groups), default=1) + 1
     # waters
     n_residues: int = len(water_type)
-    n_atoms: int = n_residues * 3
-    # create resindex list
-    resindices: np.ndarray = np.repeat(range(n_residues), 3)
-    # all water molecules belong to 1 segment
-    segindices: list[int] = [0] * n_residues
+    if len(waterH1) == 0:
+        waterH1 = waterH2 = [[]] * n_residues
+    names: list[str] = []
+    positions: list = []
+    resindices: list[int] = []
+    bonds: list[tuple[int, int]] = []
+    looper = zip(water_type, waterO, waterH1, waterH2, strict=True)
+    for i, (_, Opos, H1pos, H2pos) in enumerate(looper):
+        o = len(names)
+        names.append("O")
+        positions.append(Opos)
+        if len(H1pos):
+            names += ["H1", "H2"]
+            positions += [H1pos, H2pos]
+            bonds += [(o, o + 1), (o, o + 2)]
+        resindices += [i] * (len(names) - o)
     waters = mda.Universe.empty(
-        n_atoms,
+        len(names),
         n_residues=n_residues,
         atom_resindex=resindices,
-        residue_segindex=segindices,
+        residue_segindex=[0] * n_residues,
         trajectory=True,
     )  # necessary for adding coordintes
-    waters.add_TopologyAttr("name", ["O", "H1", "H2"] * n_residues)
-    waters.add_TopologyAttr("type", ["O", "H", "H"] * n_residues)
-    # waters.add_TopologyAttr('segid', ['SOL'])
-    coordinates: list[list[float]] = []
-    rns: list[str] = []
-    resid: list[int] = []
-    looper = zip(waterO, waterH1, waterH2, water_type, strict=False)
-    for Opos, H1pos, H2pos, tip in looper:
-        h2o = np.array(
-            [
-                [Opos[0], Opos[1], Opos[2]],  # oxygen
-                [H1pos[0], H1pos[1], H1pos[2]],  # hydrogen
-                [H2pos[0], H2pos[1], H2pos[2]],  # hydrogen
-            ]
-        )
-        coordinates.extend(h2o)
-        if mode == "cathegorise":
-            if tip == "FCW":
-                rns.append("FCW")
-            if tip == "HCW":
-                rns.append("HCW")
-            if tip == "WCW":
-                rns.append("WCW")
-            if tip == "onlyO":
-                rns.append("onlyO")
-        elif mode == "SOL":
-            rns.append("SOL")
-        resid.append(rescntr)
-        rescntr += 1
-    waters.add_TopologyAttr("resname", rns)
-    waters.add_TopologyAttr("resid", resid)
-    coord_array = np.array(coordinates)
-    waters.atoms.positions = coord_array
-    bonds: list = []
-    for o in range(0, n_atoms, 3):
-        bonds.extend([(o, o + 1), (o, o + 2)])
+    waters.add_TopologyAttr("name", names)
+    waters.add_TopologyAttr("type", [n[0] for n in names])
+    waters.add_TopologyAttr("resname", resnames)
+    waters.add_TopologyAttr("resid", range(first_resid, first_resid + n_residues))
+    waters.atoms.positions = np.array(positions, dtype=float)
     waters.add_TopologyAttr("bonds", bonds)
-    if protein_file is not None:
-        newU = mda.Merge(
-            protein.atoms,
-            *ligand,
-            waters.atoms,
-        )
-    else:
-        newU = mda.Merge(waters.atoms)
-    newU.dimensions = 3
+    newU = mda.Merge(*groups, waters.atoms)
     if output_fname is None:
-        if mode == "SOL":
-            output_fname = "final_results_SOL.pdb"
-        if mode == "cathegorise":
-            output_fname = "final_results_cathegorise.pdb"
+        output_fname = f"final_results_{mode}.pdb"
     newU.atoms.write(output_fname)
 
 
@@ -417,8 +430,8 @@ def extract_waters_from_trajectory(
             be determined automatically. Defaults to None.
         HW (str, optional): Name of the hydrogen atom in water. Names
             checked will be the provided name and the name with a 1 or 2
-            appended. If ``None`` it will be determined automatically.
-            Defaults to None.
+            appended. If ``None`` hydrogen and deuterium atoms are
+            determined automatically. Defaults to None.
         extract_only_O (bool, optional): If ``True`` only oxygen atom
             positions. Defaults to False.
         save_file (str | None, optional): File to which coordinates will
@@ -430,12 +443,20 @@ def extract_waters_from_trajectory(
             and combined array of hydrogen 1 and hydrogen 2 coordinates.
             If ``extract_only_O`` is True, returns only oxygen coordinates.
 
+    Raises:
+        ValueError: if no waters are found around ``selection_center`` or a
+            water does not have exactly two hydrogens.
+
     Example::
 
         # Generate water coordinates for clustering analysis
         resids = [8,12,143,144]
         coordO, coordH = extract_waters_from_trajectory(
-            get_center_of_selection(get_selection_string_from_resnums(resids)),
+            get_center_of_selection(
+                get_selection_string_from_resnums(resids),
+                trajectory="trajectory.xtc",
+                topology="topology.tpr",
+            ),
             trajectory = 'trajectory.xtc',
             topology = 'topology.tpr'
         )
@@ -453,20 +474,38 @@ def extract_waters_from_trajectory(
     else:
         oxygen_selection = "name " + OW
     if HW is None:
-        hydrogen_selection = "element H"
+        hydrogen_selection = "element H D"
     else:
         hydrogen_selection = "name " + HW + " or name " + HW + "1 or name " + HW + "2"
-    if (HW is None and extract_only_O is False) or OW is None:
-        guessed_and_read_props = [
-            type(i)
-            for i in list(u._topology.read_attributes)
-            + list(u._topology.guessed_attributes)
-        ]
-        if MDAnalysis.core.topologyattrs.Elements not in guessed_and_read_props:
-            u.add_TopologyAttr("elements", guess_types(u.atoms.names))
-    if extract_only_O is False:
-        coordsH = []
-    coordsO = []
+    need_elements = (HW is None and extract_only_O is False) or OW is None
+    if need_elements:
+        _ensure_elements(u)
+    oxygen_sphere = (
+        f"{oxygen_selection} and {water_selection} and point "
+        f"{selection_center[0]} {selection_center[1]} {selection_center[2]} {dist}"
+    )
+    coordsH: list = []
+    coordsO: list = []
+
+    def extract_frame(universe: mda.Universe, frame: int) -> None:
+        oxygens = universe.select_atoms(oxygen_sphere, periodic=False)
+        coordsO.extend(oxygens.positions)
+        if extract_only_O:
+            return
+        # one selection per frame; residues keep waters apart even when
+        # resids repeat across chains or segments
+        hydrogens = oxygens.residues.atoms.select_atoms(hydrogen_selection)
+        h_resindices = hydrogens.resindices
+        for oxygen in oxygens:
+            water_h = hydrogens[h_resindices == oxygen.resindex]
+            if len(water_h) != 2:
+                msg = (
+                    f"Water {oxygen.resid} has {len(water_h)} hydrogens instead "
+                    f"of 2 in frame {frame}."
+                )
+                raise ValueError(msg)
+            coordsH.extend(water_h.positions)
+
     mismatch_detected = False
     if is_pdb_file(trajectory):
         # Detect if any frame has a different number of atoms
@@ -476,97 +515,34 @@ def extract_waters_from_trajectory(
                 if ts.n_atoms != expected_n_atoms:
                     mismatch_detected = True
                     break
-        except ValueError:
+        except (ValueError, IndexError):
+            # IndexError: a later MODEL has more atoms than the first
             mismatch_detected = True
     if mismatch_detected:
+        # read each MODEL … ENDMDL block as its own universe
         model_counter = 0
-        inside_model = False
-        buffer_lines = []
-
+        buffer_lines = None
         with open(trajectory) as f:
             for line in f:
-                # Start of a new MODEL block
                 if line.startswith("MODEL"):
-                    if model_counter % every == 0:
-                        inside_model = True
-                        buffer_lines = [line]
+                    buffer_lines = [line] if model_counter % every == 0 else None
                     model_counter += 1
-                    continue
-
-                # End of that MODEL block
-                if inside_model and line.startswith("ENDMDL"):
+                elif buffer_lines is not None:
                     buffer_lines.append(line)
-                    # We have collected a full MODEL … ENDMDL block in buffer_lines
-
-                    # Write it to a temp PDB file
-                    frame_name = f"_temp_frame_{model_counter:03d}.pdb"
-                    with open(frame_name, "w") as tmpf:
-                        tmpf.writelines(buffer_lines)
-                    tmpf.close()
-
-                    # Load and process that single frame PDB
-                    u_frame = mda.Universe(frame_name)
-                    oxygens = u_frame.select_atoms(
-                        f"{oxygen_selection} and {water_selection} and point "
-                        f"{selection_center[0]} {selection_center[1]} "
-                        f"{selection_center[2]} {dist}"
-                    )
-                    for oxygen in oxygens:
-                        coordsO.append(oxygen.position.copy())
-                        if not extract_only_O:
-                            hydrogens = u_frame.select_atoms(
-                                f"resid {oxygen.resid} and "
-                                f"({hydrogen_selection}) and "
-                                f"({water_selection})"
-                            )
-                            if len(hydrogens) != 2:
-                                msg = (
-                                    f"Water {oxygen.resid} has too many hydrogens "
-                                    f"({len(hydrogens)}) in frame {model_counter}."
-                                )
-                                os.remove(frame_name)
-                                raise Exception(msg)
-                            for hpos in hydrogens.positions:
-                                coordsH.append(hpos.copy())
-
-                    # Delete the temp file before reading the next model
-                    os.remove(frame_name)
-
-                    # Reset for next MODEL block
-                    inside_model = False
-                    buffer_lines = []
-                    continue
-
-                # If we are inside a MODEL…ENDMDL block, keep adding lines
-                if inside_model:
-                    buffer_lines.append(line)
-
-    else:
-        # loop over
-        for _ in u.trajectory[::every]:
-            oxygens = u.select_atoms(
-                (
-                    f"{oxygen_selection} and {water_selection} and point "
-                    f"{selection_center[0]} {selection_center[1]} {selection_center[2]}"
-                    f" {dist}"
-                ),
-            )
-            for oxygen in oxygens:
-                coordsO.append(oxygen.position)
-                if extract_only_O is False:
-                    hydrogens = u.select_atoms(
-                        f"resid {oxygen.resid} and "
-                        f"({hydrogen_selection}) and "
-                        f"({water_selection})"
-                    )
-                    if len(hydrogens) != 2:
-                        exception_string: str = (
-                            f"Water {oxygen.resid} has too many"
-                            f" hydrogens ({len(hydrogens)})."
+                    if line.startswith("ENDMDL"):
+                        u_frame = mda.Universe(
+                            io.StringIO("".join(buffer_lines)), format="PDB"
                         )
-                        raise Exception(exception_string)
-                    for hydrogen_positions in hydrogens.positions:
-                        coordsH.append(hydrogen_positions)
+                        if need_elements:
+                            _ensure_elements(u_frame)
+                        extract_frame(u_frame, model_counter - 1)
+                        buffer_lines = None
+    else:
+        for ts in u.trajectory[::every]:
+            extract_frame(u, ts.frame)
+    if not coordsO:
+        msg = f"no waters found within {dist} Angstrom of {selection_center}"
+        raise ValueError(msg)
     Odata: np.ndarray = np.asarray(coordsO)
     if extract_only_O is False:
         coordsH = np.asarray(coordsH)
@@ -586,6 +562,7 @@ def __align_mda(
     output_trj_file: str,
     topology: str | None = None,
     align_selection: str = "protein",
+    every: int = 1,
 ) -> None:
     """Alignment via MDAnalysis.
 
@@ -601,15 +578,19 @@ def __align_mda(
             Defaults to None.
         align_selection (str, optional): selection to align to. Defaults
             to "protein".
+        every (int, optional): Align and write every ``every`` snapshot.
+            Defaults to 1.
     """
     if topology:
         mob: mda.Universe = mda.Universe(topology, unaligned_trj_file)
     else:
         mob = mda.Universe(unaligned_trj_file)
     ref: mda.Universe = mda.Universe(pdb_to_align_to)
+    # masses of the pdb reference are guessed, so they differ from the
+    # topology for e.g. hydrogen mass repartitioning
     mda.analysis.align.AlignTraj(
-        mob, ref, select=align_selection, filename=output_trj_file
-    ).run()
+        mob, ref, select=align_selection, filename=output_trj_file, match_atoms=False
+    ).run(step=every)
 
 
 def __align_probis(
@@ -619,12 +600,15 @@ def __align_probis(
     probis_exec: str,
     topology: str | None = None,
     align_selection: str = "protein",
+    every: int = 1,
 ) -> None:
     """Alignment function that uses probis.
 
     This function is not ment to be used directly. Use align_trajectory
     instead.Uses probis algorithm for alignment. See
     `this link <http://insilab.org/probis-algorithm/>`__ for more info.
+    ProBiS is run in a temporary directory, so no files are created or
+    removed in the working directory.
 
     Args:
         unaligned_trj_file (str): trajectory file containing unaligned
@@ -633,65 +617,68 @@ def __align_probis(
             state to align to.
         output_trj_file (str): output file trajectory will be saved to.
         probis_exec (str | None, optional): Executable to run probis
-            algorithm.
+            algorithm: a path, or a name found in the current working
+            directory or on ``PATH``.
         topology (str | None, optional): File containing topology.
             Defaults to None.
         align_selection (str, optional): selection to align to. Defaults
             to "protein".
+        every (int, optional): Align and write every ``every`` snapshot.
+            Defaults to 1.
     """
     if probis_exec is None:
         msg = (
             "probis_exec must be provided or probis must be installed in the "
             "current working directory."
         )
-        raise Exception(msg)
-    st: os.stat_result = os.stat(probis_exec)
-    os.chmod(probis_exec, st.st_mode | stat.S_IEXEC)
-    if align_selection == "protein":
-        sele: str = ""
+        raise ValueError(msg)
+    if os.path.exists(probis_exec):
+        executable = os.path.abspath(probis_exec)
     else:
-        sele = align_selection
+        executable = shutil.which(probis_exec)
+    if executable is None:
+        msg = f"probis executable {probis_exec!r} not found"
+        raise FileNotFoundError(msg)
+    if align_selection == "protein":
+        sele: list[str] = []
+    else:
+        sele = shlex.split(align_selection)
     if topology:
         u: mda.Universe = mda.Universe(topology, unaligned_trj_file)
     else:
         u = mda.Universe(unaligned_trj_file)
-    mobile_pdb: str = "mobile.pdb"
     u.select_atoms(align_selection).segments.segids = "A"
     u.add_TopologyAttr("chainIDs")
     u.select_atoms(align_selection).chainIDs = "A"
-    forwrite = u.atoms
-    with mda.Writer(output_trj_file, multiframe=True) as W:
-        for snap in u.trajectory:
-            with mda.Writer(mobile_pdb) as mw:
-                mw.write(forwrite)
-            # string to run
-            runstring: str = (
-                probis_exec
-                + " -compare -super "
-                + sele
-                + " -f1 "
-                + str(pdb_to_align_to)
-                + " -c1 A -f2 "
-                + str(mobile_pdb)
-                + " -c2 A"
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        mda.Writer(output_trj_file, multiframe=True) as W,
+    ):
+        shutil.copy(pdb_to_align_to, os.path.join(tmp, "ref.pdb"))
+        for snap in u.trajectory[::every]:
+            u.atoms.write(os.path.join(tmp, "mobile.pdb"))
+            subprocess.run(
+                [
+                    executable,
+                    "-compare",
+                    "-super",
+                    *sele,
+                    *("-f1", "ref.pdb", "-c1", "A", "-f2", "mobile.pdb", "-c2", "A"),
+                ],
+                cwd=tmp,
+                check=True,
             )
-            if probis_exec == "probis":
-                runstring = "./" + runstring
-            # run probis
-            print(runstring)
-            os.system(runstring)
-            # read in rota.pdb files and remove all other files
-            newal: mda.Universe = mda.Universe(
-                pdb_to_align_to[:4] + "A_" + mobile_pdb[:4] + "A.0.rota.pdb"
-            )
-            # remove aligned pdb files
-            removestring: str = "rm *.rota.pdb probis*.tmp " + mobile_pdb
-            os.system(removestring)
+            rota = glob.glob(os.path.join(tmp, "*.rota.pdb"))
+            if len(rota) != 1:
+                msg = f"probis wrote {len(rota)} aligned structures, frame {snap.frame}"
+                raise RuntimeError(msg)
+            newal: mda.Universe = mda.Universe(rota[0])
             # add cell dimensions and other missing info?
             newal.dimensions = snap.dimensions
             # append snapshot to new trajectory
-            selnew = newal.atoms
-            W.write(selnew)
+            W.write(newal.atoms)
+            newal.trajectory.close()
+            os.remove(rota[0])
 
 
 def align_trajectory(
@@ -716,30 +703,6 @@ def align_trajectory(
     OR set align_target to ``None`` and ``align_target_file_name`` will be read
     and used as align target.
 
-    The trajectory or topology should contain information on bond topology
-    for alignment. Supported topology file types:
-
-        DATA
-        DMS
-        GSD
-        MMTF
-        MOL2
-        PARMED
-        PDB
-        ENT
-        PSF
-        TOP
-        PRMTOP
-        PARM7
-        TPR
-        TXYZ
-        ARC
-        XML
-        XPDB
-
-    Alternatively the whole trajectory can be provided in some of the above
-    given file types as well.
-
     Args:
         trajectory (str): File name containing unaligned trajectory.
         output_trj_file (str): output file name for aligned trajectory.
@@ -749,9 +712,8 @@ def align_trajectory(
         topology (str | None, optional): Topology file name. Defaults to
             ``None``.
         every (int, optional): Take every ``every`` snapshot instead
-            of taking all the snapshots (every = 1) for alignment. If
-            larger than 1, the subsampled input trajectory is first
-            written next to it as ``<name>_every_<every><ext>``. Defaults
+            of taking all the snapshots (every = 1) for alignment. Only
+            these snapshots are written to ``output_trj_file``. Defaults
             to 1.
         align_mode (str, optional): Align algorithm to use. "mda"
             uses MDAnalysis while "probis" uses the probis algorithm.
@@ -767,6 +729,10 @@ def align_trajectory(
             executable if probis is used. Must be provided if ``align_mode`` is
             "probis".
 
+    Raises:
+        ValueError: for an invalid ``every`` or ``align_mode``, or if an
+            output file would overwrite an input file.
+
     Example::
 
         # align the trajectory and save to a file
@@ -778,130 +744,55 @@ def align_trajectory(
             topology="topology.tpr",
         )
     """
-    # check that output_trj_file name is not the same as trajectory, topology or
-    # aligntarget
-    if output_trj_file in {trajectory, topology, align_target_file_name}:
-        exception_string = (
+    if every < 1:
+        msg = "every must be a positive integer"
+        raise ValueError(msg)
+    if align_mode not in ("mda", "probis"):
+        msg = "wrong alignment mode, must be probis or mda"
+        raise ValueError(msg)
+    inputs = {os.path.realpath(p) for p in (trajectory, topology) if p is not None}
+    target = os.path.realpath(align_target_file_name)
+    if os.path.realpath(output_trj_file) in inputs | {target}:
+        msg = (
             "output_trj_file name cannot be the same as "
             "trajectory, topology or align_target_file_name"
         )
-        raise Exception(exception_string)
-    stem, ext = os.path.splitext(trajectory)
-    subsampled_trj_file: str = f"{stem}_every_{every}{ext}"
-    if every > 1 and subsampled_trj_file in {output_trj_file, align_target_file_name}:
-        exception_string = (
-            "output_trj_file and align_target_file_name cannot be "
-            f"{subsampled_trj_file}, it is used for the subsampled trajectory"
-        )
-        raise Exception(exception_string)
-    if align_target_file_name in {trajectory, topology}:
-        exception_string = (
-            "align_target_file_name name cannot be the same as trajectory or topology"
-        )
-        raise Exception(exception_string)
+        raise ValueError(msg)
+    if target in inputs:
+        msg = "align_target_file_name name cannot be the same as trajectory or topology"
+        raise ValueError(msg)
     if topology is not None:
-        mob = mda.Universe(topology, trajectory)
         ref: mda.Universe = mda.Universe(topology, trajectory)
     else:
-        mob: mda.Universe = mda.Universe(trajectory)
         ref = mda.Universe(trajectory)
-    # center the box to center of mass
-    if topology is None:
-        if not (
-            trajectory.upper().endswith(
-                (
-                    "DATA",
-                    "DMS",
-                    "GSD",
-                    "MMTF",
-                    "MOL2",
-                    "PARMED",
-                    "PDB",
-                    "ENT",
-                    "PSF",
-                    "TOP",
-                    "PRMTOP",
-                    "PARM7",
-                    "TPR",
-                    "TXYZ",
-                    "ARC",
-                    "XML",
-                    "XPDB",
-                    "PDB",
-                )
-            )
-        ):
-            exception_string: str = (
-                "unsupported trajectory file format. bond "
-                "topology information is needed for alignment. Consider "
-                "providing a topology file."
-            )
-    elif isinstance(topology, str):
-        if not (
-            topology.upper().endswith(
-                (
-                    "DATA",
-                    "DMS",
-                    "GSD",
-                    "MMTF",
-                    "MOL2",
-                    "PARMED",
-                    "PDB",
-                    "ENT",
-                    "PSF",
-                    "TOP",
-                    "PRMTOP",
-                    "PARM7",
-                    "TPR",
-                    "TXYZ",
-                    "ARC",
-                    "XML",
-                    "XPDB",
-                    "PDB",
-                )
-            )
-        ):
-            exception_string: str = (
-                "unsupported topology file type. Bond information is "
-                "needed for alignment."
-            )
-            raise Exception(exception_string)
-    ref.select_atoms(align_selection).segments.segids = "A"
-    ref.add_TopologyAttr("chainIDs")
-    ref.select_atoms(align_selection).chainIDs = "A"
-    if isinstance(align_target, int):
-        wr = ref.atoms
-        wr.write(align_target_file_name, frames=ref.trajectory[[align_target]])
-    if every > 1:
-        unaligned_trj_file: str = subsampled_trj_file
-        with mda.Writer(unaligned_trj_file, multiframe=True) as W:
-            for _ in mob.trajectory[::every]:
-                W.write(mob.atoms)
-    elif every == 1:
-        unaligned_trj_file: str = trajectory
-    else:
-        exception_string: str = "every must be a positive integer"
-        raise Exception(exception_string)
+    if align_mode == "probis":
+        # probis compares chain A of both structures
+        ref.select_atoms(align_selection).segments.segids = "A"
+        ref.add_TopologyAttr("chainIDs")
+        ref.select_atoms(align_selection).chainIDs = "A"
+    if align_target is not None:
+        ref.atoms.write(
+            align_target_file_name, frames=ref.trajectory[[int(align_target)]]
+        )
     if align_mode == "probis":
         __align_probis(
-            unaligned_trj_file=unaligned_trj_file,
+            unaligned_trj_file=trajectory,
             pdb_to_align_to=align_target_file_name,
             output_trj_file=output_trj_file,
             probis_exec=probis_exec,
             topology=topology,
             align_selection=align_selection,
+            every=every,
         )
-    elif align_mode == "mda":
+    else:
         __align_mda(
-            unaligned_trj_file=unaligned_trj_file,
+            unaligned_trj_file=trajectory,
             pdb_to_align_to=align_target_file_name,
             output_trj_file=output_trj_file,
             topology=topology,
             align_selection=align_selection,
+            every=every,
         )
-    else:
-        exception_string: str = "wrong alignemnt mode, must be probis or mda"
-        raise Exception(exception_string)
 
 
 def align_and_extract_waters(
@@ -916,10 +807,10 @@ def align_and_extract_waters(
     align_selection: str = "protein",
     probis_exec: str | None = None,
     dist: float = 12.0,
-    SOL: str = "SOL",
-    OW: str = "OW",
-    HW: str = "HW",
-) -> tuple[np.ndarray]:
+    SOL: str | None = None,
+    OW: str | None = None,
+    HW: str | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
     """Align and extracts waters from trajectory.
 
     Aligns the trajectory first and then extracts water molecules for
@@ -955,28 +846,34 @@ def align_and_extract_waters(
         align_selection (str, optional): Selection to align to. Defaults
             to "protein".
         probis_exec (str | None, optional): location of probis
-            executable if probis is used. If None it is downloaded
-            from the internet. Defaults to None.
+            executable. Must be provided if ``align_mode`` is "probis".
+            Defaults to None.
         dist (float, optional): Radius around
             ``center_for_water_selection`` to be used for extraction of
             water molecules. Defaults to 12.0.
-        SOL (str, optional): Residue name for waters. Defaults to "SOL".
-        OW (str, optional): Name of the oxygen atom. Defaults to "OW".
-        HW (str, optional): Name of the hydrogen atom. Defaults to "HW".
+        SOL (str | None, optional): Residue name for waters. If ``None`` it
+            will be determined automatically. Defaults to None.
+        OW (str | None, optional): Name of the oxygen atom. If ``None`` it
+            will be determined automatically. Defaults to None.
+        HW (str | None, optional): Name of the hydrogen atom. If ``None`` it
+            will be determined automatically. Defaults to None.
 
     Returns:
         tuple[np.ndarray, np.ndarray]:
-            Returns coordinates of oxygen atoms, first
-            hydrogen atom and second hydrogen atom in three seperate numpy
-            arrays. Each row in each array makes up coordinates of a single
-            water molecule.
+            Returns coordinates of oxygen atoms and the combined
+            coordinates of first and second hydrogen atoms, as returned by
+            :py:meth:`extract_waters_from_trajectory`.
 
     Example::
 
         # Generate water coordinates for clustering analysis from unaligned trajectory
         resids = [8,12,143,144]
         align_and_extract_waters(
-            get_center_of_selection(get_selection_string_from_resnums(resids)),
+            get_center_of_selection(
+                get_selection_string_from_resnums(resids),
+                trajectory="trajectory.xtc",
+                topology="topology.tpr",
+            ),
             trajectory = 'trajectory.xtc',
             aligned_trajectory_filename = 'aligned_trj.xtc',
             align_target_file_name = 'aligned.pdb',
@@ -1012,8 +909,7 @@ def align_and_extract_waters(
 
 def read_results_and_make_pdb(
     fname: str = "Clustering_results.dat",
-    typefname: str = "Type_Clustering_results.dat",
-    protein_file: str = "aligned.pdb",
+    protein_file: str | None = "aligned.pdb",
     ligand_name: str | None = None,
     output_fname: str | None = None,
     mode: str = "SOL",
@@ -1021,27 +917,25 @@ def read_results_and_make_pdb(
     """Read results from files and generate a pdb file.
 
     Args:
-        fname (str, optional): File name with clustering results -
-            coordinates of water molecules. Defaults to "Clustering_results.dat".
-        typefname (str, optional): File name which contains the types of
-            each water molecule. Defaults to "Type_Clustering_results.dat".
-        protein_file (str, optional): File name which contains the
-            reference structure trajectory has been aligned to. Defaults
-            to "aligned.pdb".
+        fname (str, optional): File name with clustering results, as saved
+            by ConservedWaterSearch. Defaults to "Clustering_results.dat".
+        protein_file (str | None, optional): File name which contains the
+            reference structure trajectory has been aligned to. If None no
+            protein is saved. Defaults to "aligned.pdb".
         ligand_name (str | None, optional): Residue name for the ligand.
             If none is given, no ligand is extracted and
             visualised/saved in the pdb file. Defaults to None.
         output_fname (str | None, optional): Name of the output file
             (pdb prefered). Defaults to None.
         mode (str, optional): mode in which conserved waters will
-            besaved. Options:
+            be saved. Options:
 
                 - "SOL" - default mode. Saves water molecules as SOL so that
                   visualisation softwares can recognise them as waters. No
                   distinction is made between different types of conserved
                   waters.
-                - "cathegorise" - cathegorises the waters according to
-                  hydrogen orienation into fully conserved (FCW),
+                - "categorise" (or "cathegorise") - categorises the waters
+                  according to hydrogen orienation into fully conserved (FCW),
                   half-coserved (HCW) and weakly conserved (WCW). This mode
                   makes visualisers not able to recognise the waters as
                   water/sol but usefull for interpreting results.
@@ -1051,14 +945,13 @@ def read_results_and_make_pdb(
         # Generate pdb results file
         read_results_and_make_pdb(
             fname = 'Results.dat',
-            typefname = 'TypeResults.dat',
             protein_file = 'aligned_protein.pdb',
             ligand_name = 'UBY',
             output_fname = 'results.pdb',
-            mode = 'cathegorise',
+            mode = 'categorise',
         )
     """
-    water_type, waterO, waterH1, waterH2 = read_results(fname, typefname)
+    water_type, waterO, waterH1, waterH2 = read_results(fname)
     make_results_pdb_MDA(
         water_type=water_type,
         waterO=waterO,
