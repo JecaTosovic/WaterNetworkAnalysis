@@ -36,6 +36,7 @@
     "automerge": true
   },
   "pre-commit": {
+    "enabled": true,
     "automerge": true
   },
   "packageRules": [
