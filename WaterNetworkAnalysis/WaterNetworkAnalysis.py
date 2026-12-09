@@ -770,6 +770,13 @@ def align_trajectory(
     OR set align_target to ``None`` and ``align_target_file_name`` will be read
     and used as align target.
 
+    .. versionchanged:: 0.6.0
+        Periodic wrapping is undone before aligning by default
+        (``pbc=True``). For a trajectory that is already fitted, e.g. with
+        ``gmx trjconv -fit`` or by an earlier alignment, this moves waters to
+        wrong periodic images and changes the extracted waters without any
+        error: pass ``pbc=False`` for such input.
+
     By default (``pbc=True``) periodic wrapping is undone frame by frame
     before aligning, using an MDAnalysis on-the-fly transformation: the
     molecules of ``align_selection`` are made whole and their chains kept
@@ -821,8 +828,8 @@ def align_trajectory(
         probis_exec (str | None, optional): location of probis
             executable if probis is used. Must be provided if ``align_mode`` is
             "probis".
-        pbc (bool, optional): Undo periodic wrapping before aligning.
-            Defaults to True.
+        pbc (bool, optional): Undo periodic wrapping before aligning. Must
+            be False for an already fitted trajectory. Defaults to True.
         pbc_center (str | None, optional): Selection around whose centre the
             waters are placed when ``pbc`` is True. Defaults to None, which
             uses ``align_selection``.
@@ -927,6 +934,14 @@ def align_and_extract_waters(
     aligned, one can use :py:meth:`extract_waters_from_trajectory` to
     extract the water molecules for water clustering analysis.
 
+    .. versionchanged:: 0.6.0
+        Periodic wrapping is undone before aligning by default
+        (``pbc=True``), see :py:meth:`align_trajectory`. For a trajectory
+        that is already fitted, e.g. with ``gmx trjconv -fit`` or by an
+        earlier alignment, this moves waters to wrong periodic images and
+        changes the extracted waters without any error: pass ``pbc=False``
+        for such input.
+
     Args:
         center_for_water_selection (np.ndarray): Coordiantes
             around which all water molecules inside a radius ``dist``
@@ -970,7 +985,8 @@ def align_and_extract_waters(
         HW (str | None, optional): Name of the hydrogen atom. If ``None`` it
             will be determined automatically. Defaults to None.
         pbc (bool, optional): Undo periodic wrapping before aligning, see
-            :py:meth:`align_trajectory`. Defaults to True.
+            :py:meth:`align_trajectory`. Must be False for an already fitted
+            trajectory. Defaults to True.
         pbc_center (str | None, optional): Selection around whose centre the
             waters are placed when ``pbc`` is True. Defaults to None, which
             uses ``align_selection``.
