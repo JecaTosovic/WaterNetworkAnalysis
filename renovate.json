@@ -23,8 +23,7 @@
     "automerge": true
   },
   "pip_requirements": {
-    "enabled": true,
-    "automerge": true
+    "enabled": false
   },
   "pep621": {
     "automerge": true
@@ -41,6 +40,12 @@
   },
   "packageRules": [
     {
+      "description": "Python versions per pixi environment are managed by hand.",
+      "matchManagers": ["pixi"],
+      "matchPackageNames": ["python"],
+      "enabled": false
+    },
+    {
       "matchManagers": ["github-actions"],
       "groupName": "github-actions"
     },
@@ -53,7 +58,7 @@
       "groupName": "pixi dependencies"
     },
     {
-      "matchManagers": ["pip_requirements", "pep621"],
+      "matchManagers": ["pep621"],
       "groupName": "python dependencies"
     }
   ]
