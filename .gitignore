@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+docs/build/
+.pytest_cache/
+.ruff_cache/
+# MDAnalysis trajectory offset caches
+.*_offsets.npz
+.*_offsets.lock

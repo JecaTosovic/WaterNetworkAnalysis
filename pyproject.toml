@@ -45,19 +45,8 @@ Issue = "https://github.com/JecaTosovic/WaterNetworkAnalysis/issues"
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements/requirements.txt"] }
 
-[tool.flake8]
-max-line-length = 90
-filename = ["*.py"]
-exclude = [".eggs", "*.egg"]
-select = ["E", "F", "W"]
-ignore = [
-    "E203",
-    "E225",
-    "E226",
-    "E227",
-    "E741",
-    "E999",
-    "W503",
-    "W504",
-    "E501",
+[tool.pytest.ini_options]
+filterwarnings = [
+    # MDAnalysis warns once per atom whose mass it cannot guess from a PDB
+    "ignore:Unknown masses are set to 0.0:PendingDeprecationWarning",
 ]
