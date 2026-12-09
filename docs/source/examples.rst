@@ -22,15 +22,17 @@ To compute conserved waters from MD trajectories one has to first align the whol
    aligned_snap = "aligned.pdb"
    # distance to select water molecules around
    distance = 12.0
-   # align the trajectory and save the alignment reference configuration
+   # define active site by aminoacid residue numbers
+   active_site_resnums = [111, 112, 113, 122, 133, 138, 139, 142, 143, 157, 166, 167, 169, 170, 203, 231, 232, 238]
+   # align the trajectory and save the alignment reference configuration;
+   # waters are placed at their periodic image nearest the active site
    align_trajectory(
        trajectory=trajectory,
        topology=topology,
        align_target_file_name=aligned_snap,
        output_trj_file=alignedtrj,
+       pbc_center=get_selection_string_from_resnums(active_site_resnums),
    )
-   # define active site by aminoacid residue numbers
-   active_site_resnums = [111, 112, 113, 122, 133, 138, 139, 142, 143, 157, 166, 167, 169, 170, 203, 231, 232, 238]
    # find centre of the active site in aligned trajectory
    selection_centre = get_center_of_selection(
        get_selection_string_from_resnums(active_site_resnums),
@@ -77,9 +79,9 @@ Apart from direct visualisation from the :py:class:`WaterClustering` class funct
        waterO=WC.waterO,
        waterH1=WC.waterH1,
        waterH2=WC.waterH2,
-       output_fname="visualisation.pdb"
+       output_fname="visualisation.pdb",
        protein_file=aligned_snap,
-       mode="cathegorise"
+       mode="categorise"
    )
 
 
@@ -90,10 +92,9 @@ or from previously saved files using the convenience function :py:meth:`WaterNet
    from WaterNetworkAnalysis import read_results_and_make_pdb
    read_results_and_make_pdb(
        fname=res_fname,
-       typefname=res_type_fname,
-       output_fname="visualisation.pdb"
+       output_fname="visualisation.pdb",
        protein_file=aligned_snap,
-       mode="cathegorise"
+       mode="categorise"
    )
 
 Alignment and extraction of waters in a single step
@@ -116,10 +117,11 @@ For convenience one can perform alignment and extraction of water molecules in a
    distance = 12.0
    # define active site by aminoacid residue numbers
    active_site_resnums = [111, 112, 113, 122, 133, 138, 139, 142, 143, 157, 166, 167, 169, 170, 203, 231, 232, 238]
-   # find centre of the active site in aligned trajectory
+   active_site = get_selection_string_from_resnums(active_site_resnums)
+   # find centre of the active site in the first frame, which is used as the align target
    selection_centre = get_center_of_selection(
-       get_selection_string_from_resnums(active_site_resnums),
-       trajectory=alignedtrj,
+       active_site,
+       trajectory=trajectory,
        topology=topology,
    )
    # align the trajectory, save the alignment reference configuration and extract relevent waters
@@ -129,8 +131,12 @@ For convenience one can perform alignment and extraction of water molecules in a
        alignedtrj,
        aligned_snap,
        topology,
-       dist = distance
+       align_target=0,
+       dist = distance,
+       pbc_center=active_site,
    )
+
+The site centre must be in the coordinates of the align target: here it is taken from frame 0 of the raw trajectory, which is the align target, so the active site must be whole in that frame. Before aligning, periodic wrapping is undone: molecules are made whole and waters are placed at their periodic image nearest ``pbc_center`` (the protein if not given), so the input should be a raw, not yet fitted, trajectory. Pass ``pbc=False`` for a trajectory that has already been fitted.
 
 
 Calculation of oxygen (water) density maps
