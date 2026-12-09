@@ -26,6 +26,7 @@ from WaterNetworkAnalysis.WaterNetworkAnalysis import _pbc_transformation
 DATA = Path(__file__).parent / "data"
 TPR = str(DATA / "testtopgromacs.tpr")
 XTC = str(DATA / "testtrjgromacs.xtc")
+# align_trajectory(XTC, "testalignedtrj.xtc", "align.pdb", topology=TPR, align_target=0)
 ALIGNED_XTC = str(DATA / "testalignedtrj.xtc")
 PROTEIN_PDB = str(DATA / "3t74.pdb")
 NONEQ_PDB = str(DATA / "test_noneq_atom_num.pdb")
@@ -550,8 +551,9 @@ def test_density_map_units():
     densgro = calculate_oxygen_density_map(
         get_center_of_selection("resname UBX", ALIGNED_XTC, TPR), ALIGNED_XTC, TPR
     )
-    trjpdbname = str(DATA / "testalignedtrj.pdb")
+    # the same trajectory as a multi-model PDB (Angstrom instead of nm)
+    mda.Universe(TPR, ALIGNED_XTC).atoms.write("aligned.pdb", frames="all")
     denspdb = calculate_oxygen_density_map(
-        get_center_of_selection("resname UBX", trjpdbname), trjpdbname
+        get_center_of_selection("resname UBX", "aligned.pdb"), "aligned.pdb"
     )
     npt.assert_allclose(densgro.grid, denspdb.grid, atol=1e-3, rtol=1e-3)
