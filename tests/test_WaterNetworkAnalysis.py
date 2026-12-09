@@ -1,6 +1,7 @@
 """Unit and regression test for the WaterNetworkAnalysis package."""
 
 import os
+import shutil
 from pathlib import Path
 
 import MDAnalysis as mda
@@ -153,17 +154,25 @@ def test_align_mda():
     )
 
 
-def test_align_mda_every():
+def test_align_mda_every(tmp_path):
+    # copy the input: the subsampled trajectory is written next to it
+    trajectory = tmp_path / "testtrjgromacs.xtc"
+    shutil.copy("tests/data/testtrjgromacs.xtc", trajectory)
     align_trajectory(
-        trajectory="tests/data/testtrjgromacs.xtc",
-        output_trj_file="aligned_trajectory.xtc",
-        align_target_file_name="align.pdb",
+        trajectory=str(trajectory),
+        output_trj_file=str(tmp_path / "aligned_trajectory.xtc"),
+        align_target_file_name=str(tmp_path / "align.pdb"),
         align_mode="mda",
         align_target=0,
         align_selection="protein",
         topology="tests/data/testtopgromacs.tpr",
         every=2,
     )
+    subsampled = mda.Universe(
+        "tests/data/testtopgromacs.tpr", tmp_path / "testtrjgromacs_every_2.xtc"
+    )
+    full = mda.Universe("tests/data/testtopgromacs.tpr", trajectory)
+    assert len(subsampled.trajectory) == len(full.trajectory[::2])
 
 
 @pytest.mark.xfail(reason="ProBiS alignment requires ProBiS installation")
