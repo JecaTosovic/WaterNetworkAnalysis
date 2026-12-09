@@ -4,12 +4,19 @@ on:
   release:
     types: [published]
 
-  workflow_dispatch:
+permissions:
+  contents: read
 
 jobs:
-  deploy:
+  ci:
+    uses: ./.github/workflows/CI.yaml
 
+  deploy:
+    needs: ci
     runs-on: ubuntu-latest
+    # trusted publishing: PyPI exchanges this OIDC token, no API token needed
+    permissions:
+      id-token: write
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -25,6 +32,3 @@ jobs:
       run: python -m build
     - name: Publish package
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-      with:
-        user: __token__
-        password: ${{ secrets.PYPI_API_TOKEN }}
