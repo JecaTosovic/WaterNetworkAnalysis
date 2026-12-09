@@ -11,19 +11,19 @@ plugin.
 Python package installation
 ---------------------------
 
-The easiest ways to install **WaterNetworkAnalysis** is using :code:`conda` from conda-forge:
+The easiest way to install **WaterNetworkAnalysis** is using :code:`conda` from conda-forge:
 
 .. code:: bash
 
     conda install -c conda-forge WaterNetworkAnalysis
 
-Alternatively, WNA is also available on PyPi via :code:`pip`:
+Alternatively, WNA is also available on PyPI via :code:`pip`:
 
 .. code:: bash
 
    pip install WaterNetworkAnalysis
 
-`Pymol <https://pymol.org/2/>`_ is an optional dependency for visualisation and is not present on PyPi, however WNA can be installed and used without it (bar pymol visualisation features). Pymol can be installed using :code:`conda`:
+`Pymol <https://pymol.org/>`_ is an optional dependency for visualisation and is not present on PyPI, however WNA can be installed and used without it (bar pymol visualisation features). Pymol can be installed using :code:`conda`:
 
 .. code:: bash
 
@@ -39,7 +39,7 @@ and Windows users. We recommend using `conda` or `mamba` to create a new
 environment with at least Python 3.11.
 
 Note that PyMOL which can be downloaded from the `PyMOL website
-<https://pymol.org/2/>`_ comes with python 3.7 which is not supported by
+<https://pymol.org/>`_ comes with python 3.7 which is not supported by
 WaterNetworkAnalysis or ConservedWaterSearch. For this reason users
 will have to install `mamba/conda` and create a new environment with
 python version greater or equal to 3.11 and install PyMOL in that environment.
@@ -51,7 +51,7 @@ Prerequisites
 - Ensure you have ``conda`` or ``mamba`` installed. If not, download and
   install `miniforge <https://conda-forge.org/miniforge/>`_ , or
   `miniconda <https://docs.conda.io/en/latest/miniconda.html>`_ or
-  `Anaconda <https://www.anaconda.com/products/distribution>`_.
+  `Anaconda <https://www.anaconda.com/download>`_.
 
 - For users who wish to use the paid version of PyMOL, ensure you have a
   valid license.
@@ -102,7 +102,7 @@ Installation Steps
 
 
    macOS users may need to install the extra packages. For more
-   information see `PyMOL documentation <https://pymol.org/conda/>`_. To
+   information see `PyMOL documentation <https://pymol.org/pymol-support/>`_. To
    test if the installation was successful users should just be able to
    type the following in their terminal:
 
@@ -112,7 +112,7 @@ Installation Steps
 
 
    Users with a license should download their license file from the
-   `PyMOL website <https://pymol.org/2/>`_ and activate it by going to
+   `PyMOL website <https://pymol.org/>`_ and activate it by going to
    Help -> Install new License File in main PyMOL window.
 
 4. **Install dependencies**:
@@ -138,19 +138,3 @@ Troubleshooting
 If you encounter any issues, ensure you're using the correct Python
 version and that all packages are installed with their specified
 versions.
-
-Known Issues with dependencies
-------------------------------
-
-:code:`AttributeError: 'super' object has no attribute '_ipython_display_'`
-Some versions of Jupyter notebook are incpompatible with ipython (`see here <https://stackoverflow.com/questions/74279848/nglview-installed-but-will-not-import-inside-juypter-notebook-via-anaconda-navig>`_). To resolve install version of :code:`ipywidgets<8` using :code:`conda`:
-
-.. code:: bash
-
-   conda install "ipywidgets <8" -c conda-forge
-
-or :code:`pip`:
-
-.. code:: bash
-
-   pip install ipywidgets==7.6.0

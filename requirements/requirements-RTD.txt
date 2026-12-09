@@ -1,5 +1,4 @@
 ConservedWaterSearch
-jupyter_packaging
 matplotlib
 MDAnalysis
 nglview

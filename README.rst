@@ -10,7 +10,7 @@ WaterNetworkAnalysis
 
 The WaterNetworkAnalysis (WNA) Python package serves as a set of tools for input preparation and further analysis for `ConservedWaterSearch <https://conservedwatersearch.readthedocs.io/en/latest/>`__ (CWS) python package which identifies conserved water molecules from Molecular Dynamics (MD) trajectories.
 
-.. image::  https://raw.githubusercontent.com/JecaTosovic/WaterNetworkAnalysis/master/docs/source/figs/Scheme.png
+.. image::  https://raw.githubusercontent.com/JecaTosovic/WaterNetworkAnalysis/main/docs/source/figs/Scheme.png
   :width: 600
 
 Important links
@@ -25,23 +25,23 @@ Related Tools
 
 Citation
 --------
-For citations and more infromation see `ConservedWaterSearch citation <https://conservedwatersearch.readthedocs.io/en/latest/citing.html>`_.
+For citations and more information see `ConservedWaterSearch citation <https://conservedwatersearch.readthedocs.io/en/latest/citing.html>`_.
 
 Installation of the Python package
 ----------------------------------
-The easiest ways to install **WaterNetworkAnalysis** is using :code:`conda` from conda-forge:
+The easiest way to install **WaterNetworkAnalysis** is using :code:`conda` from conda-forge:
 
 .. code:: bash
 
     conda install -c conda-forge WaterNetworkAnalysis
 
-Alternatively, WNA is also available on PyPi via :code:`pip`:
+Alternatively, WNA is also available on PyPI via :code:`pip`:
 
 .. code:: bash
 
    pip install WaterNetworkAnalysis
 
-`Pymol <https://pymol.org/2/>`__ is an optional dependency for visualisation and is not present on PyPi, however WNA can be installed and used without it (bar pymol visualisation features). Pymol can be installed using :code:`conda`:
+`Pymol <https://pymol.org/>`__ is an optional dependency for visualisation and is not present on PyPI, however WNA can be installed and used without it (bar pymol visualisation features). Pymol can be installed using :code:`conda`:
 
 .. code:: bash
 
@@ -52,22 +52,6 @@ For more information on CWS dependencies also see `CWS installation guide <https
 Installation of the PyMOL plugin
 --------------------------------
 See documentation for `detailed instructions <https://waternetworkanalysis.readthedocs.io/en/latest/quickstart.html#installation-of-the-pymol-plugin>`__.
-
-Known Issues with dependencies
-------------------------------
-
-:code:`AttributeError: 'super' object has no attribute '_ipython_display_'`
-Some versions of Jupyter notebook are incpompatible with ipython (`see here <https://stackoverflow.com/questions/74279848/nglview-installed-but-will-not-import-inside-juypter-notebook-via-anaconda-navig>`__). To resolve install version of :code:`ipywidgets<8` using :code:`conda`:
-
-.. code:: bash
-
-   conda install "ipywidgets <8" -c conda-forge
-
-or :code:`pip`:
-
-.. code:: bash
-
-   pip install ipywidgets==7.6.0
 
 Example
 -------
@@ -124,5 +108,9 @@ The following example shows how to use **WaterNetworkAnalysis** to prepare a MD 
 
 
 
-.. image:: https://raw.githubusercontent.com/JecaTosovic/WaterNetworkAnalysis/master/docs/source/figs/Results.png
+.. image:: https://raw.githubusercontent.com/JecaTosovic/WaterNetworkAnalysis/main/docs/source/figs/Results.png
   :width: 600
+
+License
+-------
+WaterNetworkAnalysis is free software, licensed under the GNU General Public License, version 2 or (at your option) any later version (`GPL-2.0-or-later <https://spdx.org/licenses/GPL-2.0-or-later.html>`__). See `LICENSE <https://github.com/JecaTosovic/WaterNetworkAnalysis/blob/main/LICENSE>`__.
