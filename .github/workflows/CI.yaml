@@ -42,11 +42,12 @@ jobs:
       - name: Build sdist and wheel
         run: pixi run -e build python -m build
       - name: Import the installed wheel outside the source tree
+        # dependencies come from the locked environment, not fresh from PyPI
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl
+          pixi run -e py314 python -m pip install --no-deps --target "$RUNNER_TEMP/wheel" dist/*.whl
           cd "$RUNNER_TEMP"
-          venv/bin/python -c "import WaterNetworkAnalysis"
+          PYTHONPATH="$RUNNER_TEMP/wheel" pixi run --manifest-path "$GITHUB_WORKSPACE/pixi.toml" -e py314 \
+            python -c "import WaterNetworkAnalysis as w; print(w.__file__)"
       - name: Keep the tested sdist and wheel for publishing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
