@@ -1,4 +1,4 @@
-target-version = "py310"
+target-version = "py311"
 line-length = 90
 
 [lint]
@@ -32,6 +32,7 @@ ignore = [
   "N802",
   "N813",
   "PLR0913",
+  "PLR0917", # too many positional args; fixing means keyword-only args, an API break
   "PLR0912",
   "PLR0915",
   "PLR2004",

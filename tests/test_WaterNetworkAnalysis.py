@@ -1,6 +1,7 @@
 """Unit and regression test for the WaterNetworkAnalysis package."""
 
 import os
+import shutil
 from pathlib import Path
 
 import MDAnalysis as mda
@@ -141,6 +142,16 @@ def test_extract_waters_from_trajectory_pdb_uneq_num_of_atoms():
     )
 
 
+def test_extract_waters_from_trajectory_pdb_uneq_num_of_atoms_every():
+    # the file has 3 MODELs: every=2 keeps frames 0 and 2, every=3 only frame 0
+    altrj = "tests/data/test_noneq_atom_num.pdb"
+    center = get_center_of_selection("resname UBX", altrj)
+    frame0 = extract_waters_from_trajectory(center, altrj, every=3, extract_only_O=True)
+    frames02 = extract_waters_from_trajectory(center, altrj, every=2, extract_only_O=True)
+    assert len(frames02) > len(frame0)
+    npt.assert_allclose(frames02[: len(frame0)], frame0)
+
+
 def test_align_mda():
     align_trajectory(
         trajectory="tests/data/testtrjgromacs.xtc",
@@ -153,17 +164,38 @@ def test_align_mda():
     )
 
 
-def test_align_mda_every():
+def test_align_mda_every(tmp_path):
+    # copy the input: the subsampled trajectory is written next to it
+    trajectory = tmp_path / "testtrjgromacs.xtc"
+    shutil.copy("tests/data/testtrjgromacs.xtc", trajectory)
     align_trajectory(
-        trajectory="tests/data/testtrjgromacs.xtc",
-        output_trj_file="aligned_trajectory.xtc",
-        align_target_file_name="align.pdb",
+        trajectory=str(trajectory),
+        output_trj_file=str(tmp_path / "aligned_trajectory.xtc"),
+        align_target_file_name=str(tmp_path / "align.pdb"),
         align_mode="mda",
         align_target=0,
         align_selection="protein",
         topology="tests/data/testtopgromacs.tpr",
         every=2,
     )
+    subsampled = mda.Universe(
+        "tests/data/testtopgromacs.tpr", tmp_path / "testtrjgromacs_every_2.xtc"
+    )
+    full = mda.Universe("tests/data/testtopgromacs.tpr", trajectory)
+    assert len(subsampled.trajectory) == len(full.trajectory[::2])
+
+
+def test_align_mda_every_output_name_collision(tmp_path):
+    output = tmp_path / "testtrjgromacs_every_2.xtc"
+    with pytest.raises(Exception, match="subsampled trajectory"):
+        align_trajectory(
+            trajectory=str(tmp_path / "testtrjgromacs.xtc"),
+            output_trj_file=str(output),
+            align_target_file_name=str(tmp_path / "align.pdb"),
+            topology="tests/data/testtopgromacs.tpr",
+            every=2,
+        )
+    assert not output.exists()
 
 
 @pytest.mark.xfail(reason="ProBiS alignment requires ProBiS installation")

@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>64.0.0", "wheel"]
+requires = ["setuptools>=77.0.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "WaterNetworkAnalysis"
-version = "0.5.1"
+version = "0.6.0"
 authors = [
     { name = "Domagoj Fijan" },
     { name = "Jelena Tosovic", email = "jecat_90@live.com" },
@@ -13,7 +13,8 @@ authors = [
 ]
 description = "Set of tools for input preparation for conserved water search from MD trajectories (gromacs, amber) and their analysis"
 readme = { file = "README.rst", content-type = "text/x-rst" }
-license = { file = "LICENSE" }
+license = "GPL-2.0-or-later"
+license-files = ["LICENSE"]
 keywords = [
     "simulation",
     "analysis",
@@ -30,9 +31,9 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.15",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dynamic = ["dependencies"]
 
 [project.urls]

@@ -489,8 +489,8 @@ def extract_waters_from_trajectory(
                 if line.startswith("MODEL"):
                     if model_counter % every == 0:
                         inside_model = True
-                        model_counter += 1
                         buffer_lines = [line]
+                    model_counter += 1
                     continue
 
                 # End of that MODEL block
@@ -749,7 +749,9 @@ def align_trajectory(
         topology (str | None, optional): Topology file name. Defaults to
             ``None``.
         every (int, optional): Take every ``every`` snapshot instead
-            of taking all the snapshots (every = 1) for alignment. Defaults
+            of taking all the snapshots (every = 1) for alignment. If
+            larger than 1, the subsampled input trajectory is first
+            written next to it as ``<name>_every_<every><ext>``. Defaults
             to 1.
         align_mode (str, optional): Align algorithm to use. "mda"
             uses MDAnalysis while "probis" uses the probis algorithm.
@@ -782,6 +784,14 @@ def align_trajectory(
         exception_string = (
             "output_trj_file name cannot be the same as "
             "trajectory, topology or align_target_file_name"
+        )
+        raise Exception(exception_string)
+    stem, ext = os.path.splitext(trajectory)
+    subsampled_trj_file: str = f"{stem}_every_{every}{ext}"
+    if every > 1 and subsampled_trj_file in {output_trj_file, align_target_file_name}:
+        exception_string = (
+            "output_trj_file and align_target_file_name cannot be "
+            f"{subsampled_trj_file}, it is used for the subsampled trajectory"
         )
         raise Exception(exception_string)
     if align_target_file_name in {trajectory, topology}:
@@ -863,11 +873,7 @@ def align_trajectory(
         wr = ref.atoms
         wr.write(align_target_file_name, frames=ref.trajectory[[align_target]])
     if every > 1:
-        unaligned_trj_file: str = (
-            trajectory[: trajectory.rfind(".") - 1]
-            + f"every_{every}"
-            + trajectory[trajectory.rfind(".") :]
-        )
+        unaligned_trj_file: str = subsampled_trj_file
         with mda.Writer(unaligned_trj_file, multiframe=True) as W:
             for _ in mob.trajectory[::every]:
                 W.write(mob.atoms)

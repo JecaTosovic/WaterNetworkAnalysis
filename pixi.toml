@@ -4,7 +4,7 @@ channels = ["conda-forge"]
 platforms = ["linux-64", "osx-64", "osx-arm64", "win-64"]
 
 [dependencies]
-python = ">=3.10,<3.15"
+python = ">=3.11,<3.16"
 pip = "*"
 
 [pypi-dependencies]
@@ -25,9 +25,6 @@ prek = "*"
 [feature.build.pypi-dependencies]
 build = "*"
 
-[feature.py310.dependencies]
-python = "3.10.*"
-
 [feature.py311.dependencies]
 python = "3.11.*"
 
@@ -40,12 +37,15 @@ python = "3.13.*"
 [feature.py314.dependencies]
 python = "3.14.*"
 
+[feature.py315.dependencies]
+python = "3.15.*"
+
 [environments]
-py310 = { features = ["py310", "test"] }
 py311 = { features = ["py311", "test"] }
 py312 = { features = ["py312", "test"] }
 py313 = { features = ["py313", "test"] }
 py314 = { features = ["py314", "test"] }
+py315 = { features = ["py315", "test"] }
 lint = { features = ["py314", "lint", "precommit"] }
 build = { features = ["py314", "build"] }
 

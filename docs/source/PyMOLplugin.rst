@@ -44,7 +44,7 @@ interest.
     **Trajectory and Topology Files**: Browse and select the appropriate
     files for your analysis. For list of supported file types check
     MDAnalysis documentation `here
-    <https://www.mdanalysis.org/docs/documentation_pages/coordinates/init.html#supported-coordinate-formats>`_.
+    <https://docs.mdanalysis.org/stable/documentation_pages/coordinates/init.html#supported-coordinate-formats>`_.
     File formats that can contain both trajectory and topology data such
     as PDB, should only be provided using trajectory field.
 
@@ -114,7 +114,7 @@ interpreting the data.
     selected atoms will be used as the center. This selection is handled
     by MDAnalysis whose selection language is similar in most instances
     but not identical to PyMOL. For more information see `MDanalysis
-    <https://www.mdanalysis.org/docs/documentation_pages/selections.html#simple-selections>`_.
+    <https://docs.mdanalysis.org/stable/documentation_pages/selections.html#simple-selections>`_.
 
   .. tab:: **XYZ**
 
