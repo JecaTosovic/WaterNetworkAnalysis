@@ -142,6 +142,16 @@ def test_extract_waters_from_trajectory_pdb_uneq_num_of_atoms():
     )
 
 
+def test_extract_waters_from_trajectory_pdb_uneq_num_of_atoms_every():
+    # the file has 3 MODELs: every=2 keeps frames 0 and 2, every=3 only frame 0
+    altrj = "tests/data/test_noneq_atom_num.pdb"
+    center = get_center_of_selection("resname UBX", altrj)
+    frame0 = extract_waters_from_trajectory(center, altrj, every=3, extract_only_O=True)
+    frames02 = extract_waters_from_trajectory(center, altrj, every=2, extract_only_O=True)
+    assert len(frames02) > len(frame0)
+    npt.assert_allclose(frames02[: len(frame0)], frame0)
+
+
 def test_align_mda():
     align_trajectory(
         trajectory="tests/data/testtrjgromacs.xtc",

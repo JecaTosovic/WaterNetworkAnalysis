@@ -489,8 +489,8 @@ def extract_waters_from_trajectory(
                 if line.startswith("MODEL"):
                     if model_counter % every == 0:
                         inside_model = True
-                        model_counter += 1
                         buffer_lines = [line]
+                    model_counter += 1
                     continue
 
                 # End of that MODEL block
