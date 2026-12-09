@@ -242,7 +242,9 @@ def test_extract_waters_repeated_resids_across_chains(tmp_path):
     pdb = _write_waters(tmp_path / "dup.pdb", resids=(1, 1), chains=("A", "B"))
     ox, H = extract_waters_from_trajectory(np.zeros(3), pdb)
     assert len(ox) == 2
-    assert len(H) == 4
+    # H1 and H2 of each water, in the order of the oxygens
+    shift = np.array([3.0, 0.0, 0.0])
+    npt.assert_allclose(H, np.r_[WATER[1:], WATER[1:] + shift], atol=1e-2)
 
 
 def test_extract_waters_from_trajectory_pdb_uneq_num_of_atoms():
@@ -316,6 +318,12 @@ def test_align_trajectory_validates_before_writing():
         align_trajectory(XTC, "out.xtc", "align.pdb", topology=TPR, every=0)
     with pytest.raises(ValueError, match="alignment mode"):
         align_trajectory(XTC, "out.xtc", "align.pdb", topology=TPR, align_mode="foo")
+    with pytest.raises(ValueError, match="matches no atoms"):
+        align_trajectory(
+            XTC, "out.xtc", "align.pdb", topology=TPR, align_selection="resname NOPE"
+        )
+    with pytest.raises(ValueError, match="probis_exec"):
+        align_trajectory(XTC, "out.xtc", "align.pdb", topology=TPR, align_mode="probis")
     assert not Path("align.pdb").exists()
 
 
@@ -399,7 +407,7 @@ def test_align_pbc_translation_invariance():
 
 
 def _chains_and_waters(box, bonds, rng):
-    """Two 20-bead chains (3 A apart) along a cell diagonal, random waters."""
+    """Two 20-bead chains (1 A beads, 3 A gap) along a cell diagonal, waters."""
     tv = triclinic_vectors(np.array(box, dtype=np.float32))
     nb, nw = 40, 2000
     u = mda.Universe.empty(
@@ -452,17 +460,75 @@ def test_pbc_transformation_synthetic(box, bonds):
     assert set(found.ix) == expected
 
 
+def _beads(n_chains, box, extra=()):
+    """20-bead chains along x (3 A spacing, 4 A apart) and one extra residue."""
+    n = 20 * n_chains
+    u = mda.Universe.empty(
+        n + len(extra),
+        n_residues=n + 1,
+        atom_resindex=np.r_[np.arange(n), [n] * len(extra)],
+        trajectory=True,
+    )
+    u.add_TopologyAttr("resname", ["ALA"] * n + ["SOL"])
+    u.add_TopologyAttr("resid", np.arange(1, n + 2))
+    chains = [
+        np.c_[3.0 * np.arange(20), np.full(20, 4.0 * k), np.zeros(20)]
+        for k in range(n_chains)
+    ]
+    u.atoms.positions = np.concatenate([*chains, np.reshape(extra, (-1, 3))])
+    u.dimensions = box
+    return u
+
+
+@pytest.mark.parametrize("bonds", [True, False])
+def test_pbc_transformation_side_by_side_chains(bonds):
+    # chain B starts 57 A from where chain A ends, more than half the box
+    u = _beads(2, [80, 80, 80, 90, 90, 90])
+    if bonds:
+        u.add_TopologyAttr("bonds", [(i, i + 1) for i in range(39) if i != 19])
+    u.atoms.translate([37, 11, 5])
+    u.atoms.wrap()
+    _pbc_transformation(u, "resname ALA")(u.trajectory.ts)
+    p = u.atoms.positions
+    npt.assert_allclose(np.linalg.norm(p[20:40] - p[:20], axis=1), 4.0, atol=1e-3)
+    npt.assert_allclose(np.linalg.norm(np.diff(p[:20], axis=0), axis=1), 3.0, atol=1e-3)
+
+
+@pytest.mark.parametrize(("center", "expected"), [("resid 18:20", 10.0), (None, 60.0)])
+def test_pbc_transformation_center(center, expected):
+    # a water 10 A beyond the end of a 57 A chain in a 70 A box is nearer to
+    # an image of the chain's centre than to the chain end
+    water = [[67, 0, 0], [67.8, 0.6, 0], [66.2, 0.6, 0]]
+    u = _beads(1, [70, 70, 70, 90, 90, 90], extra=water)
+    u.atoms.translate([11, 5, 3])
+    u.atoms.wrap()
+    _pbc_transformation(u, "resname ALA", center)(u.trajectory.ts)
+    p = u.atoms.positions
+    assert np.linalg.norm(p[20] - p[19]) == pytest.approx(expected, abs=1e-3)
+
+
+def test_align_mda_with_repartitioned_masses(monkeypatch):
+    # hydrogen mass repartitioning: the topology masses differ from the
+    # masses guessed for the pdb align target
+    universe = mda.Universe
+
+    def hmr_universe(*args, **kwargs):
+        u = universe(*args, **kwargs)
+        if args[0] == TPR:
+            u.select_atoms("element H").masses = 3.024
+        return u
+
+    monkeypatch.setattr(mda, "Universe", hmr_universe)
+    align_trajectory(XTC, "aligned.xtc", "align.pdb", topology=TPR, align_target=0)
+    assert Path("aligned.xtc").is_file()
+
+
 def test_pbc_transformation_without_box():
     u = mda.Universe(_write_waters("w.pdb"))
     assert u.dimensions is None
     before = u.atoms.positions.copy()
     _pbc_transformation(u, "resid 1")(u.trajectory.ts)
     npt.assert_array_equal(u.atoms.positions, before)
-
-
-def test_align_probis_requires_executable():
-    with pytest.raises(ValueError, match="probis_exec"):
-        align_trajectory(XTC, "out.xtc", "align.pdb", topology=TPR, align_mode="probis")
 
 
 @pytest.mark.skipif(shutil.which("probis") is None, reason="ProBiS is not installed")

@@ -495,19 +495,21 @@ def extract_waters_from_trajectory(
         coordsO.extend(oxygens.positions)
         if extract_only_O:
             return
-        # one selection per frame; residues keep waters apart even when
+        # group hydrogens by residue, which keeps waters apart even when
         # resids repeat across chains or segments
         hydrogens = oxygens.residues.atoms.select_atoms(hydrogen_selection)
-        h_resindices = hydrogens.resindices
-        for oxygen in oxygens:
-            water_h = hydrogens[h_resindices == oxygen.resindex]
-            if len(water_h) != 2:
-                msg = (
-                    f"Water {oxygen.resid} has {len(water_h)} hydrogens instead "
-                    f"of 2 in frame {frame}."
-                )
-                raise ValueError(msg)
-            coordsH.extend(water_h.positions)
+        hydrogens = hydrogens[np.argsort(hydrogens.resindices, kind="stable")]
+        first = np.searchsorted(hydrogens.resindices, oxygens.resindices)
+        last = np.searchsorted(hydrogens.resindices, oxygens.resindices, side="right")
+        n_hydrogens = last - first
+        if (n_hydrogens != 2).any():
+            i = np.flatnonzero(n_hydrogens != 2)[0]
+            msg = (
+                f"Water {oxygens[i].resid} has {n_hydrogens[i]} hydrogens instead "
+                f"of 2 in frame {frame}."
+            )
+            raise ValueError(msg)
+        coordsH.extend(hydrogens.positions[np.c_[first, first + 1].ravel()])
 
     mismatch_detected = False
     if is_pdb_file(trajectory):
@@ -566,11 +568,13 @@ def _pbc_transformation(
 ):
     """Return an on-the-fly transformation that undoes periodic wrapping.
 
-    Molecules containing ``align_selection`` are made whole and their chains
-    are placed next to each other. Every other residue is made whole and
-    moved to its periodic image nearest the centre of ``center_selection``
-    (default: ``align_selection``), so a sphere around that centre is fully
-    populated. Frames without box dimensions are left unchanged.
+    The solute (the molecules containing ``align_selection``, or its residues
+    if the topology has no bonds) is made whole and its pieces (chains, or
+    residues without bonds) are placed next to the residues already placed.
+    Every other residue is made whole and moved to its periodic image
+    nearest the centre of ``center_selection`` (default:
+    ``align_selection``), so a sphere around that centre is fully populated.
+    Frames without box dimensions are left unchanged.
 
     MDAnalysis' ``unwrap`` is not used: its ``make_whole`` leaves a molecule
     broken when all its atoms lie within half a box of the first atom, which
@@ -578,28 +582,28 @@ def _pbc_transformation(
     """
     sel = u.select_atoms(align_selection)
     center = u.select_atoms(center_selection) if center_selection else sel
-    if len(sel) == 0 or len(center) == 0:
-        msg = (
-            f"selection {align_selection!r} or {center_selection!r} "
-            "used for periodic boundary handling matches no atoms"
-        )
+    if len(center) == 0:
+        msg = f"pbc_center {center_selection!r} matches no atoms"
         raise ValueError(msg)
-    starts = np.array([0])
     if hasattr(u.atoms, "bonds") and len(u.atoms.bonds):
         solute = u.atoms[np.isin(u.atoms.fragindices, np.unique(sel.fragindices))]
-        # pieces: runs of residues bonded to the next one (chains); within a
-        # piece consecutive atoms are close to each other
         inter = np.sort(u.atoms.resindices[solute.bonds.to_indices()], axis=1)
         linked = set(map(tuple, inter[inter[:, 0] != inter[:, 1]]))
-        r = solute.resindices
-        brk = [
-            i for i in np.flatnonzero(np.diff(r)) + 1 if (r[i - 1], r[i]) not in linked
-        ]
-        starts = np.array([0, *brk])
     else:
-        # shortcut: without bonds the solute is one piece in file order, so
-        # chains are joined end to start; provide bonds for multi-chain solutes
-        solute = u.atoms[sel.ix.min() : sel.ix.max() + 1]
+        solute = sel.residues.atoms
+        linked = set()
+    r = solute.resindices
+    res_start = np.r_[0, np.flatnonzero(np.diff(r)) + 1]
+    res_end = np.r_[res_start[1:], len(r)]
+    # a piece is a run of residues bonded to the next one (a chain); within a
+    # piece consecutive atoms are close to each other
+    piece = [0] + [
+        k
+        for k in range(1, len(res_start))
+        if (r[res_start[k] - 1], r[res_start[k]]) not in linked
+    ]
+    piece_end = [*piece[1:], len(res_start)]
+    center_outside = not np.isin(center.ix, solute.ix).all()
     rest = u.atoms - solute
     _, first, inverse = np.unique(rest.resindices, return_index=True, return_inverse=True)
     first = first[inverse]  # first atom of each atom's residue
@@ -619,76 +623,48 @@ def _pbc_transformation(
             return ts
         pos = solute.positions.astype(np.float64)
         pos[1:] = pos[0] + np.cumsum(minimize_vectors(np.diff(pos, axis=0), box), axis=0)
-        ends = np.r_[starts[1:], len(pos)]
-        for s, e in zip(starts[1:], ends[1:], strict=True):
-            # move the piece by a box vector next to the pieces already placed
+        res_center = np.add.reduceat(pos, res_start, axis=0)
+        res_center /= (res_end - res_start)[:, None]
+        for a, b in zip(piece[1:], piece_end[1:], strict=True):
+            # move the piece by a box vector next to the residues already placed
+            s, e = res_start[a], res_end[b - 1]
             c = pos[s:e].mean(axis=0)
-            d = minimize_vectors(pos[:s] - c, box)
+            d = minimize_vectors(res_center[:a] - c, box)
             j = np.argmin((d * d).sum(axis=1))
-            pos[s:e] += pos[j] - d[j] - c
+            shift = res_center[j] - d[j] - c
+            pos[s:e] += shift
+            res_center[a:b] += shift
         solute.positions = pos
-        wrap_rest(sel.center_of_geometry(), box)
-        if center is not sel:
+        if center_outside:
             # a centre outside the solute (e.g. a ligand) is placed first
-            wrap_rest(center.center_of_geometry(), box)
+            wrap_rest(sel.center_of_geometry(), box)
+        wrap_rest(center.center_of_geometry(), box)
         return ts
 
     return transform
 
 
-def _universe_to_align(
-    trajectory: str,
-    topology: str | None,
-    align_selection: str,
-    pbc: bool,
-    pbc_center: str | None,
-) -> mda.Universe:
-    """Load a trajectory, with periodic boundary handling if ``pbc``."""
-    if topology:
-        u = mda.Universe(topology, trajectory)
-    else:
-        u = mda.Universe(trajectory)
-    if pbc:
-        u.trajectory.add_transformations(
-            _pbc_transformation(u, align_selection, pbc_center)
-        )
-    return u
-
-
 def __align_mda(
-    unaligned_trj_file: str,
+    mob: mda.Universe,
     pdb_to_align_to: str,
     output_trj_file: str,
-    topology: str | None = None,
     align_selection: str = "protein",
     every: int = 1,
-    pbc: bool = True,
-    pbc_center: str | None = None,
 ) -> None:
     """Alignment via MDAnalysis.
 
     This function is not ment to be used directly. Use align_trajectory instead.
 
     Args:
-        unaligned_trj_file (str): trajectory file containing unaligned
-            trajectory.
+        mob (mda.Universe): universe of the unaligned trajectory.
         pdb_to_align_to (str): pdb file that containes the reference
             state to align to.
         output_trj_file (str): output file trajectory will be saved to.
-        topology (str | None, optional): File containing topology.
-            Defaults to None.
         align_selection (str, optional): selection to align to. Defaults
             to "protein".
         every (int, optional): Align and write every ``every`` snapshot.
             Defaults to 1.
-        pbc (bool, optional): Undo periodic wrapping before aligning, see
-            :py:meth:`align_trajectory`. Defaults to True.
-        pbc_center (str | None, optional): Selection the waters are wrapped
-            around. Defaults to None (``align_selection``).
     """
-    mob = _universe_to_align(
-        unaligned_trj_file, topology, align_selection, pbc, pbc_center
-    )
     ref: mda.Universe = mda.Universe(pdb_to_align_to)
     # masses of the pdb reference are guessed, so they differ from the
     # topology for e.g. hydrogen mass repartitioning
@@ -698,15 +674,12 @@ def __align_mda(
 
 
 def __align_probis(
-    unaligned_trj_file: str,
+    u: mda.Universe,
     pdb_to_align_to: str,
     output_trj_file: str,
     probis_exec: str,
-    topology: str | None = None,
     align_selection: str = "protein",
     every: int = 1,
-    pbc: bool = True,
-    pbc_center: str | None = None,
 ) -> None:
     """Alignment function that uses probis.
 
@@ -717,31 +690,18 @@ def __align_probis(
     removed in the working directory.
 
     Args:
-        unaligned_trj_file (str): trajectory file containing unaligned
-            trajectory.
+        u (mda.Universe): universe of the unaligned trajectory, with the
+            aligned atoms in chain A.
         pdb_to_align_to (str): pdb file that containes the reference
             state to align to.
         output_trj_file (str): output file trajectory will be saved to.
-        probis_exec (str | None, optional): Executable to run probis
-            algorithm: a path, or a name found in the current working
-            directory or on ``PATH``.
-        topology (str | None, optional): File containing topology.
-            Defaults to None.
+        probis_exec (str): Executable to run probis algorithm: a path, or a
+            name found in the current working directory or on ``PATH``.
         align_selection (str, optional): selection to align to. Defaults
             to "protein".
         every (int, optional): Align and write every ``every`` snapshot.
             Defaults to 1.
-        pbc (bool, optional): Undo periodic wrapping before aligning, see
-            :py:meth:`align_trajectory`. Defaults to True.
-        pbc_center (str | None, optional): Selection the waters are wrapped
-            around. Defaults to None (``align_selection``).
     """
-    if probis_exec is None:
-        msg = (
-            "probis_exec must be provided or probis must be installed in the "
-            "current working directory."
-        )
-        raise ValueError(msg)
     if os.path.exists(probis_exec):
         executable = os.path.abspath(probis_exec)
     else:
@@ -753,10 +713,6 @@ def __align_probis(
         sele: list[str] = []
     else:
         sele = shlex.split(align_selection)
-    u = _universe_to_align(unaligned_trj_file, topology, align_selection, pbc, pbc_center)
-    u.select_atoms(align_selection).segments.segids = "A"
-    u.add_TopologyAttr("chainIDs")
-    u.select_atoms(align_selection).chainIDs = "A"
     with (
         tempfile.TemporaryDirectory() as tmp,
         mda.Writer(output_trj_file, multiframe=True) as W,
@@ -775,17 +731,19 @@ def __align_probis(
                 cwd=tmp,
                 check=True,
             )
-            rota = glob.glob(os.path.join(tmp, "*.rota.pdb"))
-            if len(rota) != 1:
-                msg = f"probis wrote {len(rota)} aligned structures, frame {snap.frame}"
+            # probis numbers its alignments; 0 is the best one
+            best = glob.glob(os.path.join(tmp, "*.0.rota.pdb"))
+            if len(best) != 1:
+                msg = f"probis wrote {len(best)} best alignments for frame {snap.frame}"
                 raise RuntimeError(msg)
-            newal: mda.Universe = mda.Universe(rota[0])
+            newal: mda.Universe = mda.Universe(best[0])
             # add cell dimensions and other missing info?
             newal.dimensions = snap.dimensions
             # append snapshot to new trajectory
             W.write(newal.atoms)
             newal.trajectory.close()
-            os.remove(rota[0])
+            for rota in glob.glob(os.path.join(tmp, "*.rota.pdb")):
+                os.remove(rota)
 
 
 def align_trajectory(
@@ -823,19 +781,20 @@ def align_trajectory(
 
         - The input must be a raw (not yet fitted) trajectory with box
           dimensions; frames without a box are left unchanged. Pass
-          ``pbc=False`` for a trajectory that is already fitted, since its
-          box no longer matches the coordinates.
+          ``pbc=False`` for a trajectory that is already fitted (e.g. with
+          ``gmx trjconv -fit``), since its box no longer matches the
+          coordinates and waters would be moved to wrong images.
         - The radius later used to select waters must be smaller than half
           the shortest periodic image distance of the box.
-        - For a site near the surface of a large protein, pass the site as
-          ``pbc_center`` (e.g. a ligand or the active site residues) so that
-          all waters around it are taken from the nearest image.
-        - Without bonds in the topology, the atoms of ``align_selection``
-          are joined in file order; give a topology with bonds for
-          multi-chain proteins.
-        - The site centre used for water extraction must be taken from the
-          aligned trajectory or ``align_target_file_name``, not from the raw
-          trajectory.
+        - Pass the site as ``pbc_center`` (e.g. the active site residues or
+          a ligand): with the default, waters around a site far from the
+          centre of ``align_selection`` can be taken from the wrong image.
+        - Without bonds in the topology, chains are recognised residue by
+          residue, each placed next to the residues before it.
+        - The site centre used for water extraction must be in the
+          coordinates of the align target: take it from the aligned
+          trajectory or ``align_target_file_name``, or from frame
+          ``align_target`` of the raw trajectory if the site is whole there.
 
     Args:
         trajectory (str): File name containing unaligned trajectory.
@@ -889,6 +848,12 @@ def align_trajectory(
     if align_mode not in ("mda", "probis"):
         msg = "wrong alignment mode, must be probis or mda"
         raise ValueError(msg)
+    if align_mode == "probis" and probis_exec is None:
+        msg = (
+            "probis_exec must be provided or probis must be installed in the "
+            "current working directory."
+        )
+        raise ValueError(msg)
     inputs = {os.path.realpath(p) for p in (trajectory, topology) if p is not None}
     target = os.path.realpath(align_target_file_name)
     if os.path.realpath(output_trj_file) in inputs | {target}:
@@ -900,38 +865,40 @@ def align_trajectory(
     if target in inputs:
         msg = "align_target_file_name name cannot be the same as trajectory or topology"
         raise ValueError(msg)
-    ref = _universe_to_align(trajectory, topology, align_selection, pbc, pbc_center)
-    if align_mode == "probis":
-        # probis compares chain A of both structures
-        ref.select_atoms(align_selection).segments.segids = "A"
-        ref.add_TopologyAttr("chainIDs")
-        ref.select_atoms(align_selection).chainIDs = "A"
-    if align_target is not None:
-        ref.atoms.write(
-            align_target_file_name, frames=ref.trajectory[[int(align_target)]]
+    if topology:
+        u: mda.Universe = mda.Universe(topology, trajectory)
+    else:
+        u = mda.Universe(trajectory)
+    if len(u.select_atoms(align_selection)) == 0:
+        msg = f"align_selection {align_selection!r} matches no atoms"
+        raise ValueError(msg)
+    if pbc:
+        u.trajectory.add_transformations(
+            _pbc_transformation(u, align_selection, pbc_center)
         )
     if align_mode == "probis":
+        # probis compares chain A of both structures
+        u.select_atoms(align_selection).segments.segids = "A"
+        u.add_TopologyAttr("chainIDs")
+        u.select_atoms(align_selection).chainIDs = "A"
+    if align_target is not None:
+        u.atoms.write(align_target_file_name, frames=u.trajectory[[int(align_target)]])
+    if align_mode == "probis":
         __align_probis(
-            unaligned_trj_file=trajectory,
+            u,
             pdb_to_align_to=align_target_file_name,
             output_trj_file=output_trj_file,
             probis_exec=probis_exec,
-            topology=topology,
             align_selection=align_selection,
             every=every,
-            pbc=pbc,
-            pbc_center=pbc_center,
         )
     else:
         __align_mda(
-            unaligned_trj_file=trajectory,
+            u,
             pdb_to_align_to=align_target_file_name,
             output_trj_file=output_trj_file,
-            topology=topology,
             align_selection=align_selection,
             every=every,
-            pbc=pbc,
-            pbc_center=pbc_center,
         )
 
 
@@ -1017,10 +984,11 @@ def align_and_extract_waters(
     Example::
 
         # Generate water coordinates for clustering analysis from unaligned trajectory
-        resids = [8,12,143,144]
+        # (the site centre comes from frame 0, the align target)
+        site = get_selection_string_from_resnums([8,12,143,144])
         align_and_extract_waters(
             get_center_of_selection(
-                get_selection_string_from_resnums(resids),
+                site,
                 trajectory="trajectory.xtc",
                 topology="topology.tpr",
             ),
@@ -1033,6 +1001,7 @@ def align_and_extract_waters(
             align_target= 0,
             align_selection = "protein",
             dist = 10.0,
+            pbc_center = site,
         )
     """
     align_trajectory(
