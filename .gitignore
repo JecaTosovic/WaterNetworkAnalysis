@@ -6,6 +6,7 @@ dist/
 docs/build/
 .pytest_cache/
 .ruff_cache/
+.pixi/
 # MDAnalysis trajectory offset caches
 .*_offsets.npz
 .*_offsets.lock
