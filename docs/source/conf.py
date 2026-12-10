@@ -91,7 +91,7 @@ autosectionlabel_prefix_document = True
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "numpy": ("https://numpy.org/doc/stable", None),
-    "matplotlib": ("https://matplotlib.org", None),
+    "matplotlib": ("https://matplotlib.org/stable", None),
     "MDAnalysis": ("https://docs.mdanalysis.org/stable", None),
     "ConservedWaterSearch": (
         "https://conservedwatersearch.readthedocs.io/en/latest",
