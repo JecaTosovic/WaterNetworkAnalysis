@@ -12,6 +12,7 @@
 #
 import os
 import sys
+import tomllib
 
 sys.path.insert(0, os.path.abspath("../../"))
 
@@ -22,9 +23,10 @@ project = "WaterNetworkAnalysis"
 copyright = "2022, J Tosovic"
 author = "Jelena Tosovic, Domagoj Fijan, Marko Jukic, Urban Bren"
 
-# The full version, including alpha/beta/rc tags
-version = "0.6.0"
-release = "0.6.0"
+# The full version, including alpha/beta/rc tags, from pyproject.toml
+with open("../../pyproject.toml", "rb") as f:
+    release = tomllib.load(f)["project"]["version"]
+version = release
 
 
 # -- General configuration ---------------------------------------------------
