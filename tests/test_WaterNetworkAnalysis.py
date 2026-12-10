@@ -178,6 +178,17 @@ def test_make_results_pdb_missing_ligand():
         )
 
 
+def test_make_results_pdb_no_waters():
+    no_waters = ([], np.empty((0, 3)), [], [])
+    with pytest.raises(ValueError, match="no waters"):
+        make_results_pdb_MDA(*no_waters, "empty.pdb")
+    make_results_pdb_MDA(*no_waters, "p.pdb", protein_file=PROTEIN_PDB, ligand_name="UBY")
+    u = mda.Universe("p.pdb")
+    assert len(u.atoms) == len(
+        mda.Universe(PROTEIN_PDB).select_atoms("protein or resname UBY")
+    )
+
+
 def test_read_results_and_make_pdb():
     ox, H1, H2 = _water_arrays(2)
     wc = WaterClustering(nsnaps=1)

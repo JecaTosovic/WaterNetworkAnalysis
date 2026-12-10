@@ -288,6 +288,7 @@ def make_results_pdb_MDA(
 
     The water molecules determined by the clustering procedure are
     written in a pdb file which also contains protein and the ligand.
+    With no waters, only the protein and the ligand are written.
     Waters are labeled based on their hydrogen orientations (FCW for
     fully conserved, HCW for half conserved and WCW for weakly
     conserved). Uses MDAnalysis for construction of the pdb file.
@@ -334,8 +335,9 @@ def make_results_pdb_MDA(
                   for interpreting results.
 
     Raises:
-        ValueError: for an unknown ``mode`` or water type, or if
-            ``ligand_name`` matches no atoms in ``protein_file``.
+        ValueError: for an unknown ``mode`` or water type, if
+            ``ligand_name`` matches no atoms in ``protein_file``, or if
+            there are no waters and no protein or ligand atoms to write.
 
     Example::
 
@@ -372,6 +374,12 @@ def make_results_pdb_MDA(
     first_resid = max((g.resids.max() for g in groups), default=1) + 1
     # waters
     n_residues: int = len(water_type)
+    if n_residues == 0:  # MDAnalysis cannot merge or write an empty AtomGroup
+        if not groups:
+            msg = "no waters and no protein or ligand atoms to write"
+            raise ValueError(msg)
+        mda.Merge(*groups).atoms.write(output_fname or f"final_results_{mode}.pdb")
+        return
     if len(waterH1) == 0:
         waterH1 = waterH2 = [[]] * n_residues
     names: list[str] = []
