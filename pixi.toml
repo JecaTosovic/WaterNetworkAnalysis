@@ -32,21 +32,6 @@ prek = "*"
 [feature.build.pypi-dependencies]
 build = "*"
 
-# keep in step with requirements/requirements-RTD.txt, which is what Read the Docs installs
-[feature.docs.pypi-dependencies]
-ConservedWaterSearch = "*"
-matplotlib = "*"
-MDAnalysis = "*"
-nglview = "*"
-sphinx-tabs = "*"
-sphinx_rtd_theme = "*"
-sphinxcontrib-bibtex = "*"
-
-# a feature task: the docs environment leaves out the default feature and its tasks
-[feature.docs.tasks]
-# -E: reread every page, so warnings from unchanged pages are reported again
-docs = "sphinx-build -E -W --keep-going docs/source docs/build/html"
-
 [feature.py311.dependencies]
 python = "3.11.*"
 
@@ -71,8 +56,6 @@ py315 = { features = ["py315", "test"] }
 py311-min = { features = ["py311", "test", "min"] }
 lint = { features = ["py314", "lint", "precommit"] }
 build = { features = ["py314", "build"] }
-# like Read the Docs: Python 3.13 and only the docs requirements, not the package itself
-docs = { features = ["py313", "docs"], no-default-feature = true }
 
 [tasks]
 pytest = "pytest"
