@@ -334,6 +334,23 @@ def test_extract_waters_repeated_resids_across_chains(tmp_path):
     npt.assert_allclose(H, np.r_[WATER[1:], WATER[1:] + shift], atol=1e-2)
 
 
+def test_extract_waters_frame_without_waters(tmp_path):
+    u = mda.Universe(_write_waters(tmp_path / "w.pdb"))
+    start = u.atoms.positions
+    trajectory = str(tmp_path / "traj.pdb")
+    # the middle frame has no water inside the sphere
+    with mda.Writer(trajectory, multiframe=True) as w:
+        for shift in (0.0, 100.0, 0.0):
+            u.atoms.positions = start + shift
+            w.write(u.atoms)
+    ox, H = extract_waters_from_trajectory(np.zeros(3), trajectory)
+    assert ox.shape == (4, 3)
+    assert H.shape == (8, 3)
+    npt.assert_array_equal(ox[:2], ox[2:])
+    only_O = extract_waters_from_trajectory(np.zeros(3), trajectory, extract_only_O=True)
+    assert only_O.shape == (4, 3)
+
+
 def test_extract_waters_from_trajectory_pdb_uneq_num_of_atoms():
     ox, H = extract_waters_from_trajectory(
         get_center_of_selection("resname UBX", NONEQ_PDB), NONEQ_PDB

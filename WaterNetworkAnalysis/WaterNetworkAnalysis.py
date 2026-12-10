@@ -547,7 +547,8 @@ def extract_waters_from_trajectory(
 
     def extract_frame(universe: mda.Universe, frame: int) -> None:
         oxygens = universe.select_atoms(oxygen_sphere, periodic=False)
-        coordsO.extend(oxygens.positions)
+        # one (n, 3) array per frame; positions is a copy, not the reused frame buffer
+        coordsO.append(oxygens.positions)
         if extract_only_O:
             return
         # group hydrogens by residue, which keeps waters apart even when
@@ -564,7 +565,7 @@ def extract_waters_from_trajectory(
                 f"of 2 in frame {frame}."
             )
             raise ValueError(msg)
-        coordsH.extend(hydrogens.positions[np.c_[first, first + 1].ravel()])
+        coordsH.append(hydrogens.positions[np.c_[first, first + 1].ravel()])
 
     mismatch_detected = False
     if is_pdb_file(trajectory):
@@ -600,12 +601,12 @@ def extract_waters_from_trajectory(
     else:
         for ts in u.trajectory[::every]:
             extract_frame(u, ts.frame)
-    if not coordsO:
+    if not any(map(len, coordsO)):
         msg = f"no waters found within {dist} Angstrom of {selection_center}"
         raise ValueError(msg)
-    Odata: np.ndarray = np.asarray(coordsO)
+    Odata: np.ndarray = np.concatenate(coordsO)
     if extract_only_O is False:
-        coordsH = np.asarray(coordsH)
+        coordsH = np.concatenate(coordsH)
         Opos, H1, H2 = get_orientations_from_positions(Odata, coordsH)
         # saves O positions and O->H vectors, not the returned H positions; the
         # call also raises for O-H > 1.2 A (waters broken across periodic images)
