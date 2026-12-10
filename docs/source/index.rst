@@ -4,6 +4,7 @@ Welcome to WaterNetworkAnalysis's documentation!
 
 .. include:: ../../README.rst
     :start-line: 2
+    :end-before: Installation of the Python package
 
 .. toctree::
    :maxdepth: 2

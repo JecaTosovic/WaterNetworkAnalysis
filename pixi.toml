@@ -16,6 +16,13 @@ scipy = "*"
 [feature.test.pypi-dependencies]
 pytest = "*"
 
+[feature.min.pypi-dependencies]
+# keep in step with the lower bounds in requirements/requirements.txt
+ConservedWaterSearch = "==0.5.1"
+MDAnalysis = "==2.8.0"
+numpy = "==2.0.0"
+scipy = "==1.13.0"
+
 [feature.lint.pypi-dependencies]
 ruff = "*"
 
@@ -46,6 +53,7 @@ py312 = { features = ["py312", "test"] }
 py313 = { features = ["py313", "test"] }
 py314 = { features = ["py314", "test"] }
 py315 = { features = ["py315", "test"] }
+py311-min = { features = ["py311", "test", "min"] }
 lint = { features = ["py314", "lint", "precommit"] }
 build = { features = ["py314", "build"] }
 

@@ -27,6 +27,8 @@ Citation
 --------
 For citations and more information see `ConservedWaterSearch citation <https://conservedwatersearch.readthedocs.io/en/latest/citing.html>`_.
 
+.. quickstart-start
+
 Installation of the Python package
 ----------------------------------
 The easiest way to install **WaterNetworkAnalysis** is using :code:`conda` from conda-forge:
@@ -51,7 +53,7 @@ For more information on CWS dependencies also see `CWS installation guide <https
 
 Installation of the PyMOL plugin
 --------------------------------
-See documentation for `detailed instructions <https://waternetworkanalysis.readthedocs.io/en/latest/quickstart.html#installation-of-the-pymol-plugin>`__.
+See documentation for `detailed instructions <https://waternetworkanalysis.readthedocs.io/en/latest/installation.html#pymol-plugin-installation>`__.
 
 Example
 -------
