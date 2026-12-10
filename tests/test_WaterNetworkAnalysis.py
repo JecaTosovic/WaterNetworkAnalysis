@@ -1,7 +1,6 @@
 """Unit and regression test for the WaterNetworkAnalysis package."""
 
 import os
-import shutil
 from pathlib import Path
 
 import MDAnalysis as mda
@@ -166,7 +165,6 @@ def test_read_results_and_make_pdb():
         ("MDA", "resnum 1 or resnum 2"),
         ("NGLVIEW", "1 or 2"),
         ("PYMOL", "resi 1+2"),
-        ("PROBIS", ' -motif1 "[:A and (1,2)]" -motif2 "[:A and (1,2)]" '),
     ],
 )
 def test_get_selection_string_from_resnums(selection_type, expected):
@@ -298,7 +296,6 @@ def test_align_mda():
         trajectory=XTC,
         output_trj_file="aligned_trajectory.xtc",
         align_target_file_name="align.pdb",
-        align_mode="mda",
         align_target=0,
         align_selection="protein",
         topology=TPR,
@@ -325,14 +322,10 @@ def test_align_mda_every():
 def test_align_trajectory_validates_before_writing():
     with pytest.raises(ValueError, match="every"):
         align_trajectory(XTC, "out.xtc", "align.pdb", topology=TPR, every=0)
-    with pytest.raises(ValueError, match="alignment mode"):
-        align_trajectory(XTC, "out.xtc", "align.pdb", topology=TPR, align_mode="foo")
     with pytest.raises(ValueError, match="matches no atoms"):
         align_trajectory(
             XTC, "out.xtc", "align.pdb", topology=TPR, align_selection="resname NOPE"
         )
-    with pytest.raises(ValueError, match="probis_exec"):
-        align_trajectory(XTC, "out.xtc", "align.pdb", topology=TPR, align_mode="probis")
     assert not Path("align.pdb").exists()
 
 
@@ -546,21 +539,6 @@ def test_pbc_transformation_without_box():
     before = u.atoms.positions.copy()
     _pbc_transformation(u, "resid 1")(u.trajectory.ts)
     npt.assert_array_equal(u.atoms.positions, before)
-
-
-@pytest.mark.skipif(shutil.which("probis") is None, reason="ProBiS is not installed")
-def test_align_probis():
-    align_trajectory(
-        trajectory=XTC,
-        output_trj_file="aligned_trajectory.xtc",
-        align_target_file_name="align.pdb",
-        align_mode="probis",
-        align_target=0,
-        align_selection="protein",
-        topology=TPR,
-        probis_exec="probis",
-    )
-    assert Path("aligned_trajectory.xtc").is_file()
 
 
 def test_density_map_units():
