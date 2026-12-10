@@ -27,6 +27,8 @@ Citation
 --------
 For citations and more information see `ConservedWaterSearch citation <https://conservedwatersearch.readthedocs.io/en/latest/citing.html>`_.
 
+.. quickstart-start
+
 Installation of the Python package
 ----------------------------------
 The easiest way to install **WaterNetworkAnalysis** is using :code:`conda` from conda-forge:

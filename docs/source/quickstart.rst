@@ -3,4 +3,4 @@ Quickstart
 ==========
 
 .. include:: ../../README.rst
-  :start-line: 29
+  :start-after: .. quickstart-start
