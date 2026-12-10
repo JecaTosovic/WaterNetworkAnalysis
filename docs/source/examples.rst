@@ -187,3 +187,5 @@ The density map can be visualised together with the conserved water clustering r
        dist=distance,
        density_map=watdens_fname
    )
+
+The oxygen histogram is smoothed with a Gaussian of width ``sigma`` (default 1.52 Angstrom, the oxygen van der Waals radius), which can merge sites at hydrogen-bond distance (~2.8 Angstrom) into one peak; pass a smaller value, e.g. ``sigma=1.0``, to separate them.

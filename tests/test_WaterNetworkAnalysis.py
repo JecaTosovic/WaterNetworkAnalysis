@@ -114,6 +114,41 @@ def test_make_results_pdb_categorise_with_protein_and_ligand():
     assert waters.resids.min() > kept.resids.max()
 
 
+def test_make_results_pdb_keeps_protein_metadata():
+    make_results_pdb_MDA(
+        ["FCW"], *_water_arrays(1), "out.pdb", protein_file=PROTEIN_PDB, ligand_name="UBY"
+    )
+    src = mda.Universe(PROTEIN_PDB)
+    u = mda.Universe("out.pdb")
+    kept = u.select_atoms("not resname SOL")
+    expected = src.select_atoms("protein or resname UBY")
+    for attr in ("chainIDs", "segids", "elements", "record_types", "altLocs"):
+        npt.assert_array_equal(getattr(kept, attr), getattr(expected, attr))
+    npt.assert_array_equal(kept.occupancies, expected.occupancies)
+    npt.assert_array_equal(kept.tempfactors, expected.tempfactors)
+    assert set(kept.select_atoms("resname UBY").record_types) == {"HETATM"}
+    waters = u.select_atoms("resname SOL")
+    assert list(waters.elements) == ["O", "H", "H"]
+    assert set(waters.record_types) == {"HETATM"}
+    assert set(waters.chainIDs) == {"W"}
+    npt.assert_allclose(u.dimensions, src.dimensions)
+
+
+def test_make_results_pdb_several_ligand_resnames():
+    make_results_pdb_MDA(
+        ["FCW"],
+        *_water_arrays(1),
+        "out.pdb",
+        protein_file=PROTEIN_PDB,
+        ligand_name="UBY ZN CA",
+    )
+    u = mda.Universe("out.pdb")
+    assert len(u.select_atoms("resname UBY")) > 0
+    ions = u.select_atoms("resname ZN CA")
+    assert sorted(ions.elements) == ["Ca"] * 4 + ["Zn"]
+    assert set(ions.record_types) == {"HETATM"}
+
+
 def test_make_results_pdb_oxygen_only():
     ox, H1, H2 = _water_arrays(2)
     make_results_pdb_MDA(["onlyO", "onlyO"], ox, [], [], "o.pdb", mode="cathegorise")
@@ -141,6 +176,17 @@ def test_make_results_pdb_missing_ligand():
             protein_file=PROTEIN_PDB,
             ligand_name="NOPE",
         )
+
+
+def test_make_results_pdb_no_waters():
+    no_waters = ([], np.empty((0, 3)), [], [])
+    with pytest.raises(ValueError, match="no waters"):
+        make_results_pdb_MDA(*no_waters, "empty.pdb")
+    make_results_pdb_MDA(*no_waters, "p.pdb", protein_file=PROTEIN_PDB, ligand_name="UBY")
+    u = mda.Universe("p.pdb")
+    src = mda.Universe(PROTEIN_PDB)
+    assert len(u.atoms) == len(src.select_atoms("protein or resname UBY"))
+    npt.assert_allclose(u.dimensions, src.dimensions)
 
 
 def test_read_results_and_make_pdb():
@@ -214,6 +260,30 @@ def test_calculate_oxygen_density_map():
     assert density.grid.max() == pytest.approx(1.0)
 
 
+def test_density_map_sigma_resolves_hydrogen_bonded_sites():
+    # two water oxygens at hydrogen-bond distance: x = 0 and x = 2.8
+    u = mda.Universe(_write_waters("w.pdb"))
+    u.residues[1].atoms.translate([-0.2, 0.0, 0.0])
+    u.atoms.write("w.pdb")
+    center = np.array([1.5, 0.0, 0.0])
+
+    def profile(**kwargs):
+        grid = calculate_oxygen_density_map(
+            center, "w.pdb", dist=5, delta=0.2, **kwargs
+        ).grid
+        _, j, k = np.unravel_index(grid.argmax(), grid.shape)
+        return grid[:, j, k]  # along x, through both sites
+
+    def n_maxima(p):
+        return np.count_nonzero((p[1:-1] > p[:-2]) & (p[1:-1] > p[2:]))
+
+    assert n_maxima(profile()) == 1
+    assert n_maxima(profile(sigma=1.0)) == 2
+    assert np.count_nonzero(profile(sigma=0)) == 2
+    with pytest.raises(ValueError, match="sigma"):
+        calculate_oxygen_density_map(center, "w.pdb", sigma=-1)
+
+
 def test_extract_waters_from_trajectory():
     center = get_center_of_selection(
         get_selection_string_from_resnums(ACTIVE_SITE_RESNUMS),
@@ -223,9 +293,17 @@ def test_extract_waters_from_trajectory():
     ox, H = extract_waters_from_trajectory(center, ALIGNED_XTC, TPR, save_file="w.dat")
     assert len(ox) > 0
     assert H.shape == (2 * len(ox), 3)
-    assert np.loadtxt("w.dat").shape == (len(ox), 9)
-    only_O = extract_waters_from_trajectory(center, ALIGNED_XTC, TPR, extract_only_O=True)
+    saved = np.loadtxt("w.dat")
+    assert saved.shape == (len(ox), 9)
+    # the file holds O positions and O->H vectors, not H positions
+    npt.assert_allclose(saved[:, :3], ox, atol=1e-5)
+    npt.assert_allclose(saved[:, 3:6], H[::2] - ox, atol=1e-5)
+    npt.assert_allclose(saved[:, 6:], H[1::2] - ox, atol=1e-5)
+    only_O = extract_waters_from_trajectory(
+        center, ALIGNED_XTC, TPR, extract_only_O=True, save_file="o.dat"
+    )
     npt.assert_allclose(only_O, ox)
+    npt.assert_allclose(np.loadtxt("o.dat"), ox, atol=1e-5)
 
 
 @pytest.mark.parametrize("resname", ["HOH", "WAT", "TIP3"])
@@ -254,6 +332,23 @@ def test_extract_waters_repeated_resids_across_chains(tmp_path):
     # H1 and H2 of each water, in the order of the oxygens
     shift = np.array([3.0, 0.0, 0.0])
     npt.assert_allclose(H, np.r_[WATER[1:], WATER[1:] + shift], atol=1e-2)
+
+
+def test_extract_waters_frame_without_waters(tmp_path):
+    u = mda.Universe(_write_waters(tmp_path / "w.pdb"))
+    start = u.atoms.positions
+    trajectory = str(tmp_path / "traj.pdb")
+    # the middle frame has no water inside the sphere
+    with mda.Writer(trajectory, multiframe=True) as w:
+        for shift in (0.0, 100.0, 0.0):
+            u.atoms.positions = start + shift
+            w.write(u.atoms)
+    ox, H = extract_waters_from_trajectory(np.zeros(3), trajectory)
+    assert ox.shape == (4, 3)
+    assert H.shape == (8, 3)
+    npt.assert_array_equal(ox[:2], ox[2:])
+    only_O = extract_waters_from_trajectory(np.zeros(3), trajectory, extract_only_O=True)
+    assert only_O.shape == (4, 3)
 
 
 def test_extract_waters_from_trajectory_pdb_uneq_num_of_atoms():

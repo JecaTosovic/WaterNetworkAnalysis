@@ -176,6 +176,7 @@ def calculate_oxygen_density_map(
     SOL: str | None = None,
     OW: str | None = None,
     output_name: str = "water.dx",
+    sigma: float = 1.52,
 ) -> Density:
     """Generate oxygen density maps.
 
@@ -200,14 +201,25 @@ def calculate_oxygen_density_map(
             be determined automatically. Defaults to None.
         output_name (str, optional): name of the output file, it should
             end with '.dx' . Defaults to "water.dx".
+        sigma (float, optional): width (standard deviation), in Angstrom,
+            of the Gaussian used to smooth the oxygen histogram; 0 means no
+            smoothing. Peaks closer than about ``2 * sigma`` merge into
+            one, so with the default, sites at hydrogen-bond distance
+            (~2.8 Angstrom) may not be resolved; use about 1 Angstrom or
+            less to separate them. Defaults to 1.52, the oxygen van der
+            Waals radius.
 
     Returns:
         Density:
-            returns MDA Density object containing the density map
+            returns MDA Density object containing the density map, the
+            same grid that is written to ``output_name``: the smoothed
+            oxygen occupancy scaled so that its maximum is 1. Contour
+            levels are therefore relative to the highest peak and are not
+            comparable between runs.
 
     Raises:
-        ValueError: if ``every`` is not positive or no water oxygens are
-            found around ``selection_center``.
+        ValueError: if ``every`` is not positive, ``sigma`` is negative or
+            no water oxygens are found around ``selection_center``.
 
     Example::
 
@@ -223,6 +235,9 @@ def calculate_oxygen_density_map(
     """
     if every < 1:
         msg = "every must be a positive integer"
+        raise ValueError(msg)
+    if sigma < 0:
+        msg = "sigma must not be negative"
         raise ValueError(msg)
     if topology:
         u: mda.Universe = mda.Universe(topology, trajectory)
@@ -258,11 +273,8 @@ def calculate_oxygen_density_map(
     if D.results.density.grid.sum() == 0:
         msg = f"no water oxygens found within {dist} Angstrom of {selection_center}"
         raise ValueError(msg)
-    # oxygen vdw radius
-    vdw_radius = 1.52
-    sigma = vdw_radius / delta
     probability_density = D.results.density.grid / D.results.density.grid.sum()
-    smoothed_density = gaussian_filter(probability_density, sigma)
+    smoothed_density = gaussian_filter(probability_density, sigma / delta)
     smoothed_density = smoothed_density / np.max(smoothed_density)
     # Put smoothed density into a Density object
     smoothed_density_obj = Density(
@@ -288,9 +300,13 @@ def make_results_pdb_MDA(
 
     The water molecules determined by the clustering procedure are
     written in a pdb file which also contains protein and the ligand.
+    With no waters, only the protein and the ligand are written.
     Waters are labeled based on their hydrogen orientations (FCW for
     fully conserved, HCW for half conserved and WCW for weakly
     conserved). Uses MDAnalysis for construction of the pdb file.
+    Waters are written as HETATM records in chain ``W``; the protein and
+    ligand keep the chain IDs, elements, record types, B-factors and unit
+    cell of ``protein_file``.
     First 4 arguments of the function can be read from the results file
     by using cws.utils.read_results() or directly from the
     ``cws.water_clustering.WaterClustering`` class.
@@ -312,6 +328,9 @@ def make_results_pdb_MDA(
             trajectory used for calculation of conserved waters. If None no
             protein is saved. Defaults to None.
         ligand_name (str | None, optional): residue name of the ligand.
+            Several space-separated residue names are accepted, e.g.
+            ``"UBY ZN CA"``. Only protein atoms and these residues are
+            kept, so ions and cofactors are dropped unless named here.
             If None no ligand is saved. Defaults to None.
         mode (str, optional): mode in which conserved waters will be
             saved. Options:
@@ -328,8 +347,9 @@ def make_results_pdb_MDA(
                   for interpreting results.
 
     Raises:
-        ValueError: for an unknown ``mode`` or water type, or if
-            ``ligand_name`` matches no atoms in ``protein_file``.
+        ValueError: for an unknown ``mode`` or water type, if
+            ``ligand_name`` matches no atoms in ``protein_file``, or if
+            there are no waters and no protein or ligand atoms to write.
 
     Example::
 
@@ -366,6 +386,14 @@ def make_results_pdb_MDA(
     first_resid = max((g.resids.max() for g in groups), default=1) + 1
     # waters
     n_residues: int = len(water_type)
+    if n_residues == 0:  # MDAnalysis cannot merge or write an empty AtomGroup
+        if not groups:
+            msg = "no waters and no protein or ligand atoms to write"
+            raise ValueError(msg)
+        newU = mda.Merge(*groups)
+        newU.dimensions = us.dimensions
+        newU.atoms.write(output_fname or f"final_results_{mode}.pdb")
+        return
     if len(waterH1) == 0:
         waterH1 = waterH2 = [[]] * n_residues
     names: list[str] = []
@@ -393,9 +421,20 @@ def make_results_pdb_MDA(
     waters.add_TopologyAttr("type", [n[0] for n in names])
     waters.add_TopologyAttr("resname", resnames)
     waters.add_TopologyAttr("resid", range(first_resid, first_resid + n_residues))
+    # Merge keeps only attributes every group has, so give the waters all the
+    # PDB ones or they are dropped from the protein and ligand too
+    waters.add_TopologyAttr("elements", [n[0] for n in names])
+    waters.add_TopologyAttr("record_types", ["HETATM"] * len(names))
+    waters.add_TopologyAttr("occupancies", [1.0] * len(names))
+    waters.add_TopologyAttr("chainIDs", ["W"] * len(names))
+    waters.add_TopologyAttr("segids", ["W"])
+    for attr in ("tempfactors", "altLocs", "icodes", "formalcharges"):
+        waters.add_TopologyAttr(attr)
     waters.atoms.positions = np.array(positions, dtype=float)
     waters.add_TopologyAttr("bonds", bonds)
     newU = mda.Merge(*groups, waters.atoms)
+    if protein_file is not None:
+        newU.dimensions = us.dimensions
     if output_fname is None:
         output_fname = f"final_results_{mode}.pdb"
     newU.atoms.write(output_fname)
@@ -441,8 +480,18 @@ def extract_waters_from_trajectory(
             determined automatically. Defaults to None.
         extract_only_O (bool, optional): If ``True`` only oxygen atom
             positions. Defaults to False.
-        save_file (str | None, optional): File to which coordinates will
-            be saved. If none doesn't save to a file. Defaults to None.
+        save_file (str | None, optional): Text file (``np.savetxt``) to
+            save the waters to, one row per water. If ``extract_only_O`` is
+            ``False`` it has 9 columns: the oxygen position, then the O->H1
+            and O->H2 vectors (hydrogen minus oxygen position, not
+            normalised), i.e. the output of
+            :py:func:`ConservedWaterSearch.utils.get_orientations_from_positions`
+            that CWS clustering takes as ``Odata, H1, H2``
+            (``d = np.loadtxt(save_file)``, then
+            ``d[:, :3], d[:, 3:6], d[:, 6:]``). Unlike the returned
+            hydrogen positions, the file holds these vectors. If
+            ``extract_only_O`` is ``True`` it has 3 columns, the oxygen
+            positions. If ``None`` nothing is saved. Defaults to None.
 
     Returns:
         np.ndarray or tuple[np.ndarray, np.ndarray]:
@@ -500,7 +549,8 @@ def extract_waters_from_trajectory(
 
     def extract_frame(universe: mda.Universe, frame: int) -> None:
         oxygens = universe.select_atoms(oxygen_sphere, periodic=False)
-        coordsO.extend(oxygens.positions)
+        # one (n, 3) array per frame; positions is a copy, not the reused frame buffer
+        coordsO.append(oxygens.positions)
         if extract_only_O:
             return
         # group hydrogens by residue, which keeps waters apart even when
@@ -517,7 +567,7 @@ def extract_waters_from_trajectory(
                 f"of 2 in frame {frame}."
             )
             raise ValueError(msg)
-        coordsH.extend(hydrogens.positions[np.c_[first, first + 1].ravel()])
+        coordsH.append(hydrogens.positions[np.c_[first, first + 1].ravel()])
 
     mismatch_detected = False
     if is_pdb_file(trajectory):
@@ -553,14 +603,15 @@ def extract_waters_from_trajectory(
     else:
         for ts in u.trajectory[::every]:
             extract_frame(u, ts.frame)
-    if not coordsO:
+    if not any(map(len, coordsO)):
         msg = f"no waters found within {dist} Angstrom of {selection_center}"
         raise ValueError(msg)
-    Odata: np.ndarray = np.asarray(coordsO)
+    Odata: np.ndarray = np.concatenate(coordsO)
     if extract_only_O is False:
-        coordsH = np.asarray(coordsH)
+        coordsH = np.concatenate(coordsH)
         Opos, H1, H2 = get_orientations_from_positions(Odata, coordsH)
-        # SAVEs full XYZ coordinates, not O coordinates and h orientations!!!!!
+        # saves O positions and O->H vectors, not the returned H positions; the
+        # call also raises for O-H > 1.2 A (waters broken across periodic images)
         if save_file is not None:
             np.savetxt(save_file, np.c_[Opos, H1, H2])
         return Odata, coordsH
@@ -1071,6 +1122,9 @@ def read_results_and_make_pdb(
             reference structure trajectory has been aligned to. If None no
             protein is saved. Defaults to "aligned.pdb".
         ligand_name (str | None, optional): Residue name for the ligand.
+            Several space-separated residue names are accepted, e.g.
+            ``"UBY ZN CA"``. Only protein atoms and these residues are
+            kept, so ions and cofactors are dropped unless named here.
             If none is given, no ligand is extracted and
             visualised/saved in the pdb file. Defaults to None.
         output_fname (str | None, optional): Name of the output file
