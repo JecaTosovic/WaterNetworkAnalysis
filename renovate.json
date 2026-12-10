@@ -41,6 +41,12 @@
   },
   "packageRules": [
     {
+      "description": "The min feature pins the tested minimum versions, kept in step with requirements.txt by hand.",
+      "matchManagers": ["pixi"],
+      "matchDepTypes": ["feature-min"],
+      "enabled": false
+    },
+    {
       "description": "Python versions per pixi environment are managed by hand.",
       "matchManagers": ["pixi"],
       "matchPackageNames": ["python"],
