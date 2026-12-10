@@ -354,6 +354,25 @@ def test_align_target_defaults_to_first_frame():
     npt.assert_allclose(target, raw, atol=1e-3)
 
 
+@pytest.mark.parametrize("align_target", [0, None])
+def test_align_selection_lost_in_pdb(align_target):
+    # a pdb truncates the segid; the target is selected with the topology
+    sel = "segid seg_0_Protein_chain_A"
+    if align_target is None:
+        mda.Universe(TPR, XTC).atoms.write("align.pdb")
+    align_trajectory(
+        XTC,
+        "aligned.xtc",
+        "align.pdb",
+        topology=TPR,
+        align_target=align_target,
+        align_selection=sel,
+    )
+    aligned = mda.Universe(TPR, "aligned.xtc").select_atoms(sel).positions
+    target = mda.Universe(TPR, "align.pdb").select_atoms(sel).positions
+    npt.assert_allclose(aligned, target, atol=0.01)
+
+
 def test_align_and_extract_waters():
     # raw trajectory; the centre is taken from frame 0, the align target
     site = get_selection_string_from_resnums(ACTIVE_SITE_RESNUMS)

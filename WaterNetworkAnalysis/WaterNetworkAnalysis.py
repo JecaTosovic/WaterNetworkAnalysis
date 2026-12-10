@@ -680,8 +680,13 @@ def __align_mda(
             Defaults to 1.
     """
     ref: mda.Universe = mda.Universe(pdb_to_align_to)
-    # masses of the pdb reference are guessed, so they differ from the
-    # topology for e.g. hydrogen mass repartitioning
+    if ref.atoms.n_atoms == mob.atoms.n_atoms:
+        # same system: use the trajectory's topology, so align_selection
+        # selects the same atoms in both (a pdb loses e.g. long segids);
+        # not mob.copy(), which would carry the pbc transformation along
+        ref = mda.Universe(mob._topology.copy(), pdb_to_align_to)
+    # masses of a pdb reference read on its own are guessed, so they differ
+    # from the topology for e.g. hydrogen mass repartitioning
     _AlignTrajNoBox(
         mob, ref, select=align_selection, filename=output_trj_file, match_atoms=False
     ).run(step=every)
@@ -702,11 +707,11 @@ def align_trajectory(
 
     Before running water clustering for identification of conserved
     water molecules the trajectory should be aligned first. Alignment
-    is done via MDAnalysis. Whole protein is aligned by default. To select the align reference state
-    either select an integer for ``align_target`` and specify a file name to
-    which the align target will be saved to with ``align_target_file_name``
-    OR set align_target to ``None`` and ``align_target_file_name`` will be read
-    and used as align target.
+    is done via MDAnalysis. Whole protein is aligned by default. To select
+    the align reference state either select an integer for ``align_target``
+    and specify a file name to which the align target will be saved to with
+    ``align_target_file_name`` OR set align_target to ``None`` and
+    ``align_target_file_name`` will be read and used as align target.
 
     .. versionchanged:: 0.6.0
         Periodic wrapping is undone before aligning by default
