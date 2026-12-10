@@ -54,10 +54,20 @@ jobs:
           name: dist
           path: dist/
 
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up pixi
+        uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+      - name: Build the docs, failing on warnings
+        # retry once: an unreachable intersphinx inventory is a warning, so -W fails on network blips
+        run: pixi run -e docs docs || pixi run -e docs docs
+
   tests_complete:
     name: All tests
     if: always()
-    needs: [tests, precommit, package]
+    needs: [tests, precommit, package, docs]
     runs-on: ubuntu-latest
     steps:
       - run: jq --exit-status 'all(.result == "success")' <<< '${{ toJson(needs) }}'
