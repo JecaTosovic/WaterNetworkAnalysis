@@ -1,12 +1,7 @@
 from __future__ import annotations
 
-import glob
 import io
 import os
-import shlex
-import shutil
-import subprocess
-import tempfile
 
 import MDAnalysis as mda
 import MDAnalysis.analysis.align
@@ -73,10 +68,13 @@ def get_selection_string_from_resnums(
     Returns the selection command string for different programs based on
     amioacid residue IDs list given.
 
+    .. versionchanged:: 0.6.0
+        The ``"PROBIS"`` option was removed together with ProBiS alignment.
+
     Args:
         resids (list[int]): list of aminoacid residue ids.
         selection_type (str, optional): selection program language.
-            Options:"MDA", "PYMOL", "PROBIS" and "NGLVIEW" Defaults to
+            Options:"MDA", "PYMOL" and "NGLVIEW" Defaults to
             "MDA".
 
     Returns:
@@ -102,12 +100,8 @@ def get_selection_string_from_resnums(
         return " or ".join(ids)
     if selection_type == "PYMOL":
         return "resi " + "+".join(ids)
-    if selection_type == "PROBIS":
-        motif = ",".join(ids)
-        return f' -motif1 "[:A and ({motif})]" -motif2 "[:A and ({motif})]" '
     msg = (
-        f"unknown selection_type {selection_type!r}, must be one of "
-        "MDA, PYMOL, PROBIS or NGLVIEW"
+        f"unknown selection_type {selection_type!r}, must be one of MDA, PYMOL or NGLVIEW"
     )
     raise ValueError(msg)
 
@@ -703,6 +697,18 @@ def _pbc_transformation(
     return transform
 
 
+class _AlignTrajNoBox(mda.analysis.align.AlignTraj):
+    """``AlignTraj`` that writes frames without a box.
+
+    A fitted frame is rotated, so the box of the input no longer describes
+    it, and re-wrapping with it would move waters to wrong images.
+    """
+
+    def _single_frame(self):
+        self._ts.dimensions = None
+        super()._single_frame()
+
+
 def __align_mda(
     mob: mda.Universe,
     pdb_to_align_to: str,
@@ -725,84 +731,17 @@ def __align_mda(
             Defaults to 1.
     """
     ref: mda.Universe = mda.Universe(pdb_to_align_to)
-    # masses of the pdb reference are guessed, so they differ from the
-    # topology for e.g. hydrogen mass repartitioning
-    mda.analysis.align.AlignTraj(
+    same_atoms = ref.atoms.n_atoms == mob.atoms.n_atoms
+    if same_atoms and (ref.atoms.names == mob.atoms.names).all():
+        # same system: use the trajectory's topology, so align_selection
+        # selects the same atoms in both (a pdb loses e.g. long segids);
+        # not mob.copy(), which would carry the pbc transformation along
+        ref = mda.Universe(mob._topology.copy(), pdb_to_align_to)
+    # masses of a pdb reference read on its own are guessed, so they differ
+    # from the topology for e.g. hydrogen mass repartitioning
+    _AlignTrajNoBox(
         mob, ref, select=align_selection, filename=output_trj_file, match_atoms=False
     ).run(step=every)
-
-
-def __align_probis(
-    u: mda.Universe,
-    pdb_to_align_to: str,
-    output_trj_file: str,
-    probis_exec: str,
-    align_selection: str = "protein",
-    every: int = 1,
-) -> None:
-    """Alignment function that uses probis.
-
-    This function is not ment to be used directly. Use align_trajectory
-    instead.Uses probis algorithm for alignment. See
-    `this link <http://insilab.org/probis-algorithm/>`__ for more info.
-    ProBiS is run in a temporary directory, so no files are created or
-    removed in the working directory.
-
-    Args:
-        u (mda.Universe): universe of the unaligned trajectory, with the
-            aligned atoms in chain A.
-        pdb_to_align_to (str): pdb file that containes the reference
-            state to align to.
-        output_trj_file (str): output file trajectory will be saved to.
-        probis_exec (str): Executable to run probis algorithm: a path, or a
-            name found in the current working directory or on ``PATH``.
-        align_selection (str, optional): selection to align to. Defaults
-            to "protein".
-        every (int, optional): Align and write every ``every`` snapshot.
-            Defaults to 1.
-    """
-    if os.path.exists(probis_exec):
-        executable = os.path.abspath(probis_exec)
-    else:
-        executable = shutil.which(probis_exec)
-    if executable is None:
-        msg = f"probis executable {probis_exec!r} not found"
-        raise FileNotFoundError(msg)
-    if align_selection == "protein":
-        sele: list[str] = []
-    else:
-        sele = shlex.split(align_selection)
-    with (
-        tempfile.TemporaryDirectory() as tmp,
-        mda.Writer(output_trj_file, multiframe=True) as W,
-    ):
-        shutil.copy(pdb_to_align_to, os.path.join(tmp, "ref.pdb"))
-        for snap in u.trajectory[::every]:
-            u.atoms.write(os.path.join(tmp, "mobile.pdb"))
-            subprocess.run(
-                [
-                    executable,
-                    "-compare",
-                    "-super",
-                    *sele,
-                    *("-f1", "ref.pdb", "-c1", "A", "-f2", "mobile.pdb", "-c2", "A"),
-                ],
-                cwd=tmp,
-                check=True,
-            )
-            # probis numbers its alignments; 0 is the best one
-            best = glob.glob(os.path.join(tmp, "*.0.rota.pdb"))
-            if len(best) != 1:
-                msg = f"probis wrote {len(best)} best alignments for frame {snap.frame}"
-                raise RuntimeError(msg)
-            newal: mda.Universe = mda.Universe(best[0])
-            # add cell dimensions and other missing info?
-            newal.dimensions = snap.dimensions
-            # append snapshot to new trajectory
-            W.write(newal.atoms)
-            newal.trajectory.close()
-            for rota in glob.glob(os.path.join(tmp, "*.rota.pdb")):
-                os.remove(rota)
 
 
 def align_trajectory(
@@ -811,10 +750,8 @@ def align_trajectory(
     align_target_file_name: str,
     topology: str | None = None,
     every: int = 1,
-    align_mode: str = "mda",
     align_target: int | None = 0,
     align_selection: str = "protein",
-    probis_exec: str | None = None,
     pbc: bool = True,
     pbc_center: str | None = None,
 ) -> None:
@@ -822,20 +759,26 @@ def align_trajectory(
 
     Before running water clustering for identification of conserved
     water molecules the trajectory should be aligned first. Alignment
-    can be done via MDAnalysis or using the probis algorithm. Whole
-    protein is aligned by default. To select the align reference state
-    either select an integer for ``align_target`` and specify a file name to
-    which the align target will be saved to with ``align_target_file_name``
-    OR set align_target to ``None`` and ``align_target_file_name`` will be read
-    and used as align target.
+    is done via MDAnalysis. Whole protein is aligned by default. To select
+    the align reference state either select an integer for ``align_target``
+    and specify a file name to which the align target will be saved to with
+    ``align_target_file_name`` OR set align_target to ``None`` and
+    ``align_target_file_name`` will be read and used as align target.
 
     .. versionchanged:: 0.6.0
         Periodic wrapping is undone before aligning by default
-        (``pbc=True``). For a trajectory that is already fitted, e.g. with
-        ``gmx trjconv -fit`` or by an earlier alignment, this moves waters to
-        wrong periodic images and changes the extracted waters without any
-        error: pass ``pbc=False`` for such input. ``align_target`` defaults
-        to the first frame (0) instead of the last (-1).
+        (``pbc=True``). The aligned trajectory is written without a box,
+        since its rotated frames no longer match the input box, so it can be
+        aligned again with the defaults. A trajectory fitted by another tool
+        (e.g. ``gmx trjconv -fit``) or by a version before 0.6.0 keeps its
+        box: aligning it with ``pbc=True`` moves waters to wrong periodic
+        images and changes the extracted waters without any error, so pass
+        ``pbc=False`` for such input. ``align_target`` defaults to the first
+        frame (0) instead of the last (-1).
+        ProBiS alignment and the ``align_mode`` and ``probis_exec``
+        arguments were removed; alignment is always done with MDAnalysis.
+        Callers passing ``align_target`` or later arguments by position
+        must shift them.
 
     By default (``pbc=True``) periodic wrapping is undone frame by frame
     before aligning, using an MDAnalysis on-the-fly transformation: the
@@ -847,10 +790,12 @@ def align_trajectory(
     the box the simulation wrote. Notes:
 
         - The input must be a raw (not yet fitted) trajectory with box
-          dimensions; frames without a box are left unchanged. Pass
-          ``pbc=False`` for a trajectory that is already fitted (e.g. with
-          ``gmx trjconv -fit``), since its box no longer matches the
-          coordinates and waters would be moved to wrong images.
+          dimensions, or have no box: frames without a box are left
+          unchanged, which makes the box-less output of this function safe
+          to align again. Pass ``pbc=False`` for a trajectory fitted by
+          another tool (e.g. ``gmx trjconv -fit``) or by a version before
+          0.6.0, since its box no longer matches the coordinates and waters
+          would be moved to wrong images.
         - The radius later used to select waters must be smaller than half
           the shortest periodic image distance of the box.
         - Pass the site as ``pbc_center`` (e.g. the active site residues or
@@ -875,9 +820,6 @@ def align_trajectory(
             of taking all the snapshots (every = 1) for alignment. Only
             these snapshots are written to ``output_trj_file``. Defaults
             to 1.
-        align_mode (str, optional): Align algorithm to use. "mda"
-            uses MDAnalysis while "probis" uses the probis algorithm.
-            Defaults to "mda".
         align_target (int | None, optional): Align target. If ``None`` the
             align target is read from the ``align_target_file_name``. If a
             number is given uses the given snapshot of the trajectory as
@@ -885,17 +827,15 @@ def align_trajectory(
             0, the frame :py:meth:`get_center_of_selection` reads.
         align_selection (str, optional): Selection to align to. Defaults
             to "protein".
-        probis_exec (str | None, optional): location of probis
-            executable if probis is used. Must be provided if ``align_mode`` is
-            "probis".
         pbc (bool, optional): Undo periodic wrapping before aligning. Must
-            be False for an already fitted trajectory. Defaults to True.
+            be False for a trajectory fitted by another tool or by a version
+            before 0.6.0. Defaults to True.
         pbc_center (str | None, optional): Selection around whose centre the
             waters are placed when ``pbc`` is True. Defaults to None, which
             uses ``align_selection``.
 
     Raises:
-        ValueError: for an invalid ``every`` or ``align_mode``, or if an
+        ValueError: for an invalid ``every``, or if an
             output file would overwrite an input file.
 
     Example::
@@ -904,22 +844,13 @@ def align_trajectory(
         align_trajectory(
             trajectory="trajectory.xtc",
             output_trj_file="aligned_trajectory.xtc",
-            align_target_file_name='aligned.pdb', align_mode="mda",
+            align_target_file_name='aligned.pdb',
             align_target=0, align_selection="protein",
             topology="topology.tpr",
         )
     """
     if every < 1:
         msg = "every must be a positive integer"
-        raise ValueError(msg)
-    if align_mode not in ("mda", "probis"):
-        msg = "wrong alignment mode, must be probis or mda"
-        raise ValueError(msg)
-    if align_mode == "probis" and probis_exec is None:
-        msg = (
-            "probis_exec must be provided or probis must be installed in the "
-            "current working directory."
-        )
         raise ValueError(msg)
     inputs = {os.path.realpath(p) for p in (trajectory, topology) if p is not None}
     target = os.path.realpath(align_target_file_name)
@@ -943,30 +874,15 @@ def align_trajectory(
         u.trajectory.add_transformations(
             _pbc_transformation(u, align_selection, pbc_center)
         )
-    if align_mode == "probis":
-        # probis compares chain A of both structures
-        u.select_atoms(align_selection).segments.segids = "A"
-        u.add_TopologyAttr("chainIDs")
-        u.select_atoms(align_selection).chainIDs = "A"
     if align_target is not None:
         u.atoms.write(align_target_file_name, frames=u.trajectory[[int(align_target)]])
-    if align_mode == "probis":
-        __align_probis(
-            u,
-            pdb_to_align_to=align_target_file_name,
-            output_trj_file=output_trj_file,
-            probis_exec=probis_exec,
-            align_selection=align_selection,
-            every=every,
-        )
-    else:
-        __align_mda(
-            u,
-            pdb_to_align_to=align_target_file_name,
-            output_trj_file=output_trj_file,
-            align_selection=align_selection,
-            every=every,
-        )
+    __align_mda(
+        u,
+        pdb_to_align_to=align_target_file_name,
+        output_trj_file=output_trj_file,
+        align_selection=align_selection,
+        every=every,
+    )
 
 
 def align_and_extract_waters(
@@ -976,10 +892,8 @@ def align_and_extract_waters(
     align_target_file_name: str,
     topology: str | None = None,
     every: int = 1,
-    align_mode: str = "mda",
     align_target: int | None = 0,
     align_selection: str = "protein",
-    probis_exec: str | None = None,
     dist: float = 12.0,
     SOL: str | None = None,
     OW: str | None = None,
@@ -996,12 +910,19 @@ def align_and_extract_waters(
 
     .. versionchanged:: 0.6.0
         Periodic wrapping is undone before aligning by default
-        (``pbc=True``), see :py:meth:`align_trajectory`. For a trajectory
-        that is already fitted, e.g. with ``gmx trjconv -fit`` or by an
-        earlier alignment, this moves waters to wrong periodic images and
-        changes the extracted waters without any error: pass ``pbc=False``
-        for such input. ``align_target`` defaults to the first frame (0)
-        instead of the last (-1).
+        (``pbc=True``), see :py:meth:`align_trajectory`. The aligned
+        trajectory is written without a box, since its rotated frames no
+        longer match the input box, so it can be aligned again with the
+        defaults. A trajectory fitted by another tool
+        (e.g. ``gmx trjconv -fit``) or by a version before 0.6.0 keeps its
+        box: aligning it with ``pbc=True`` moves waters to wrong periodic
+        images and changes the extracted waters without any error, so pass
+        ``pbc=False`` for such input. ``align_target`` defaults to the first
+        frame (0) instead of the last (-1).
+        ProBiS alignment and the ``align_mode`` and ``probis_exec``
+        arguments were removed; alignment is always done with MDAnalysis.
+        Callers passing ``align_target`` or later arguments by position
+        must shift them.
 
     Args:
         center_for_water_selection (np.ndarray): Coordiantes
@@ -1023,9 +944,6 @@ def align_and_extract_waters(
         every (int, optional): Take every ``every`` snapshot instead of
             taking all the snapshots (every = 1) for alignment.
             Defaults to 1.
-        align_mode (str, optional): Align algorithm to use. "mda" uses
-            MDAnalysis while "probis" uses the probis algorithm.
-            Defaults to "mda".
         align_target (int | None, optional): Align target. If ``None``
             the align target is read from the align_target_file_name.
             If a number is given uses the given snapshot of the
@@ -1034,9 +952,6 @@ def align_and_extract_waters(
             :py:meth:`get_center_of_selection` reads.
         align_selection (str, optional): Selection to align to. Defaults
             to "protein".
-        probis_exec (str | None, optional): location of probis
-            executable. Must be provided if ``align_mode`` is "probis".
-            Defaults to None.
         dist (float, optional): Radius around
             ``center_for_water_selection`` to be used for extraction of
             water molecules. Defaults to 12.0.
@@ -1047,8 +962,9 @@ def align_and_extract_waters(
         HW (str | None, optional): Name of the hydrogen atom. If ``None`` it
             will be determined automatically. Defaults to None.
         pbc (bool, optional): Undo periodic wrapping before aligning, see
-            :py:meth:`align_trajectory`. Must be False for an already fitted
-            trajectory. Defaults to True.
+            :py:meth:`align_trajectory`. Must be False for a trajectory
+            fitted by another tool or by a version before 0.6.0. Defaults to
+            True.
         pbc_center (str | None, optional): Selection around whose centre the
             waters are placed when ``pbc`` is True. Defaults to None, which
             uses ``align_selection``.
@@ -1075,7 +991,6 @@ def align_and_extract_waters(
             align_target_file_name = 'aligned.pdb',
             topology = 'topology.tpr',
             every = 1,
-            align_mode = "mda",
             align_target= 0,
             align_selection = "protein",
             dist = 10.0,
@@ -1088,10 +1003,8 @@ def align_and_extract_waters(
         align_target_file_name=align_target_file_name,
         topology=topology,
         every=every,
-        align_mode=align_mode,
         align_target=align_target,
         align_selection=align_selection,
-        probis_exec=probis_exec,
         pbc=pbc,
         pbc_center=pbc_center,
     )

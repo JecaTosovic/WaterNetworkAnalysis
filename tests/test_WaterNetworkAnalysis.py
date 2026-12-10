@@ -1,7 +1,6 @@
 """Unit and regression test for the WaterNetworkAnalysis package."""
 
 import os
-import shutil
 from pathlib import Path
 
 import MDAnalysis as mda
@@ -212,7 +211,6 @@ def test_read_results_and_make_pdb():
         ("MDA", "resnum 1 or resnum 2"),
         ("NGLVIEW", "1 or 2"),
         ("PYMOL", "resi 1+2"),
-        ("PROBIS", ' -motif1 "[:A and (1,2)]" -motif2 "[:A and (1,2)]" '),
     ],
 )
 def test_get_selection_string_from_resnums(selection_type, expected):
@@ -393,7 +391,6 @@ def test_align_mda():
         trajectory=XTC,
         output_trj_file="aligned_trajectory.xtc",
         align_target_file_name="align.pdb",
-        align_mode="mda",
         align_target=0,
         align_selection="protein",
         topology=TPR,
@@ -420,14 +417,10 @@ def test_align_mda_every():
 def test_align_trajectory_validates_before_writing():
     with pytest.raises(ValueError, match="every"):
         align_trajectory(XTC, "out.xtc", "align.pdb", topology=TPR, every=0)
-    with pytest.raises(ValueError, match="alignment mode"):
-        align_trajectory(XTC, "out.xtc", "align.pdb", topology=TPR, align_mode="foo")
     with pytest.raises(ValueError, match="matches no atoms"):
         align_trajectory(
             XTC, "out.xtc", "align.pdb", topology=TPR, align_selection="resname NOPE"
         )
-    with pytest.raises(ValueError, match="probis_exec"):
-        align_trajectory(XTC, "out.xtc", "align.pdb", topology=TPR, align_mode="probis")
     assert not Path("align.pdb").exists()
 
 
@@ -454,6 +447,25 @@ def test_align_target_defaults_to_first_frame():
     raw = mda.Universe(TPR, XTC).select_atoms("protein").positions
     target = mda.Universe("align.pdb").select_atoms("protein").positions
     npt.assert_allclose(target, raw, atol=1e-3)
+
+
+@pytest.mark.parametrize("align_target", [0, None])
+def test_align_selection_lost_in_pdb(align_target):
+    # a pdb truncates the segid; the target is selected with the topology
+    sel = "segid seg_0_Protein_chain_A"
+    if align_target is None:
+        mda.Universe(TPR, XTC).atoms.write("align.pdb")
+    align_trajectory(
+        XTC,
+        "aligned.xtc",
+        "align.pdb",
+        topology=TPR,
+        align_target=align_target,
+        align_selection=sel,
+    )
+    aligned = mda.Universe(TPR, "aligned.xtc").select_atoms(sel).positions
+    target = mda.Universe(TPR, "align.pdb").select_atoms(sel).positions
+    npt.assert_allclose(aligned, target, atol=0.01)
 
 
 def test_align_and_extract_waters():
@@ -513,6 +525,24 @@ def test_align_pbc_translation_invariance():
     # every water has a partner within xtc precision; waters on the sphere
     # surface may flip in or out by rounding
     for a, b in ((ox, ox_shifted), (ox_shifted, ox)):
+        partner = np.linalg.norm(a[:, None] - b[None], axis=2).min(axis=1)
+        surface = np.abs(np.linalg.norm(a - center, axis=1) - 12.0) < 0.1
+        assert (partner[~surface] < 0.1).all()
+
+
+def test_align_output_has_no_box_and_realigns():
+    # a fitted frame is rotated, so a box would no longer match it
+    align_trajectory(XTC, "aligned.xtc", "align.pdb", topology=TPR)
+    assert mda.Universe(TPR, "aligned.xtc").dimensions is None
+    assert mda.Universe("align.pdb").dimensions is not None
+    # aligning the aligned output again with defaults must not re-wrap waters
+    align_trajectory("aligned.xtc", "realigned.xtc", "realign.pdb", topology=TPR)
+    center = get_center_of_selection("resname UBX", "align.pdb")
+    ox, _ = extract_waters_from_trajectory(center, "aligned.xtc", TPR)
+    ox_again, _ = extract_waters_from_trajectory(center, "realigned.xtc", TPR)
+    assert len(ox) > 0
+    # waters on the sphere surface may flip in or out by xtc rounding
+    for a, b in ((ox, ox_again), (ox_again, ox)):
         partner = np.linalg.norm(a[:, None] - b[None], axis=2).min(axis=1)
         surface = np.abs(np.linalg.norm(a - center, axis=1) - 12.0) < 0.1
         assert (partner[~surface] < 0.1).all()
@@ -633,6 +663,12 @@ def test_align_mda_with_repartitioned_masses(monkeypatch):
     monkeypatch.setattr(mda, "Universe", hmr_universe)
     align_trajectory(XTC, "aligned.xtc", "align.pdb", topology=TPR, align_target=0)
     assert Path("aligned.xtc").is_file()
+    # a reference of another size is read on its own, with guessed masses
+    mda.Universe("align.pdb").select_atoms("protein").write("protein.pdb")
+    align_trajectory(XTC, "fitted.xtc", "protein.pdb", topology=TPR, align_target=None)
+    fitted = mda.Universe(TPR, "fitted.xtc").select_atoms("protein").positions
+    reference = mda.Universe("protein.pdb").atoms.positions
+    npt.assert_allclose(fitted, reference, atol=0.01)
 
 
 def test_pbc_transformation_without_box():
@@ -641,21 +677,6 @@ def test_pbc_transformation_without_box():
     before = u.atoms.positions.copy()
     _pbc_transformation(u, "resid 1")(u.trajectory.ts)
     npt.assert_array_equal(u.atoms.positions, before)
-
-
-@pytest.mark.skipif(shutil.which("probis") is None, reason="ProBiS is not installed")
-def test_align_probis():
-    align_trajectory(
-        trajectory=XTC,
-        output_trj_file="aligned_trajectory.xtc",
-        align_target_file_name="align.pdb",
-        align_mode="probis",
-        align_target=0,
-        align_selection="protein",
-        topology=TPR,
-        probis_exec="probis",
-    )
-    assert Path("aligned_trajectory.xtc").is_file()
 
 
 def test_density_map_units():
