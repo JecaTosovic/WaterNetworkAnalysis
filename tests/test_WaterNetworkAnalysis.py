@@ -568,6 +568,12 @@ def test_align_mda_with_repartitioned_masses(monkeypatch):
     monkeypatch.setattr(mda, "Universe", hmr_universe)
     align_trajectory(XTC, "aligned.xtc", "align.pdb", topology=TPR, align_target=0)
     assert Path("aligned.xtc").is_file()
+    # a reference of another size is read on its own, with guessed masses
+    mda.Universe("align.pdb").select_atoms("protein").write("protein.pdb")
+    align_trajectory(XTC, "fitted.xtc", "protein.pdb", topology=TPR, align_target=None)
+    fitted = mda.Universe(TPR, "fitted.xtc").select_atoms("protein").positions
+    reference = mda.Universe("protein.pdb").atoms.positions
+    npt.assert_allclose(fitted, reference, atol=0.01)
 
 
 def test_pbc_transformation_without_box():

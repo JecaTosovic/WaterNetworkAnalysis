@@ -680,7 +680,8 @@ def __align_mda(
             Defaults to 1.
     """
     ref: mda.Universe = mda.Universe(pdb_to_align_to)
-    if ref.atoms.n_atoms == mob.atoms.n_atoms:
+    same_atoms = ref.atoms.n_atoms == mob.atoms.n_atoms
+    if same_atoms and (ref.atoms.names == mob.atoms.names).all():
         # same system: use the trajectory's topology, so align_selection
         # selects the same atoms in both (a pdb loses e.g. long segids);
         # not mob.copy(), which would carry the pbc transformation along
