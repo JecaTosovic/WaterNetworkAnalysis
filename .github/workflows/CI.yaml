@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        pixi-env: ["py311", "py312", "py313", "py314", "py315"]
+        pixi-env: ["py311", "py312", "py313", "py314", "py315", "py311-min"]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
