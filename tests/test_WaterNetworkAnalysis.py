@@ -293,9 +293,17 @@ def test_extract_waters_from_trajectory():
     ox, H = extract_waters_from_trajectory(center, ALIGNED_XTC, TPR, save_file="w.dat")
     assert len(ox) > 0
     assert H.shape == (2 * len(ox), 3)
-    assert np.loadtxt("w.dat").shape == (len(ox), 9)
-    only_O = extract_waters_from_trajectory(center, ALIGNED_XTC, TPR, extract_only_O=True)
+    saved = np.loadtxt("w.dat")
+    assert saved.shape == (len(ox), 9)
+    # the file holds O positions and O->H vectors, not H positions
+    npt.assert_allclose(saved[:, :3], ox, atol=1e-5)
+    npt.assert_allclose(saved[:, 3:6], H[::2] - ox, atol=1e-5)
+    npt.assert_allclose(saved[:, 6:], H[1::2] - ox, atol=1e-5)
+    only_O = extract_waters_from_trajectory(
+        center, ALIGNED_XTC, TPR, extract_only_O=True, save_file="o.dat"
+    )
     npt.assert_allclose(only_O, ox)
+    npt.assert_allclose(np.loadtxt("o.dat"), ox, atol=1e-5)
 
 
 @pytest.mark.parametrize("resname", ["HOH", "WAT", "TIP3"])

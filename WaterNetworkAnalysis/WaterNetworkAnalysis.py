@@ -478,8 +478,18 @@ def extract_waters_from_trajectory(
             determined automatically. Defaults to None.
         extract_only_O (bool, optional): If ``True`` only oxygen atom
             positions. Defaults to False.
-        save_file (str | None, optional): File to which coordinates will
-            be saved. If none doesn't save to a file. Defaults to None.
+        save_file (str | None, optional): Text file (``np.savetxt``) to
+            save the waters to, one row per water. If ``extract_only_O`` is
+            ``False`` it has 9 columns: the oxygen position, then the O->H1
+            and O->H2 vectors (hydrogen minus oxygen position, not
+            normalised), i.e. the output of
+            :py:func:`ConservedWaterSearch.utils.get_orientations_from_positions`
+            that CWS clustering takes as ``Odata, H1, H2``
+            (``d = np.loadtxt(save_file)``, then
+            ``d[:, :3], d[:, 3:6], d[:, 6:]``). Unlike the returned
+            hydrogen positions, the file holds these vectors. If
+            ``extract_only_O`` is ``True`` it has 3 columns, the oxygen
+            positions. If ``None`` nothing is saved. Defaults to None.
 
     Returns:
         np.ndarray or tuple[np.ndarray, np.ndarray]:
@@ -597,7 +607,8 @@ def extract_waters_from_trajectory(
     if extract_only_O is False:
         coordsH = np.asarray(coordsH)
         Opos, H1, H2 = get_orientations_from_positions(Odata, coordsH)
-        # SAVEs full XYZ coordinates, not O coordinates and h orientations!!!!!
+        # saves O positions and O->H vectors, not the returned H positions; the
+        # call also raises for O-H > 1.2 A (waters broken across periodic images)
         if save_file is not None:
             np.savetxt(save_file, np.c_[Opos, H1, H2])
         return Odata, coordsH
