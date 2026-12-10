@@ -136,7 +136,7 @@ For convenience one can perform alignment and extraction of water molecules in a
        pbc_center=active_site,
    )
 
-The site centre must be in the coordinates of the align target: here it is taken from frame 0 of the raw trajectory, which is the align target, so the active site must be whole in that frame. Before aligning, periodic wrapping is undone: molecules are made whole and waters are placed at their periodic image nearest ``pbc_center`` (the protein if not given), so the input should be a raw, not yet fitted, trajectory. Pass ``pbc=False`` for a trajectory that has already been fitted.
+The site centre must be in the coordinates of the align target: here it is taken from frame 0 of the raw trajectory, which is the align target, so the active site must be whole in that frame. Before aligning, periodic wrapping is undone: molecules are made whole and waters are placed at their periodic image nearest ``pbc_center`` (the protein if not given), so the input should be a raw, not yet fitted, trajectory. The aligned trajectory is written without a box, so it can be aligned again. Pass ``pbc=False`` for a trajectory fitted by another tool (e.g. ``gmx trjconv -fit``) or by a version before 0.6.0.
 
 
 Calculation of oxygen (water) density maps

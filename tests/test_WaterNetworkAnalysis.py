@@ -416,6 +416,24 @@ def test_align_pbc_translation_invariance():
         assert (partner[~surface] < 0.1).all()
 
 
+def test_align_output_has_no_box_and_realigns():
+    # a fitted frame is rotated, so a box would no longer match it
+    align_trajectory(XTC, "aligned.xtc", "align.pdb", topology=TPR)
+    assert mda.Universe(TPR, "aligned.xtc").dimensions is None
+    assert mda.Universe("align.pdb").dimensions is not None
+    # aligning the aligned output again with defaults must not re-wrap waters
+    align_trajectory("aligned.xtc", "realigned.xtc", "realign.pdb", topology=TPR)
+    center = get_center_of_selection("resname UBX", "align.pdb")
+    ox, _ = extract_waters_from_trajectory(center, "aligned.xtc", TPR)
+    ox_again, _ = extract_waters_from_trajectory(center, "realigned.xtc", TPR)
+    assert len(ox) > 0
+    # waters on the sphere surface may flip in or out by xtc rounding
+    for a, b in ((ox, ox_again), (ox_again, ox)):
+        partner = np.linalg.norm(a[:, None] - b[None], axis=2).min(axis=1)
+        surface = np.abs(np.linalg.norm(a - center, axis=1) - 12.0) < 0.1
+        assert (partner[~surface] < 0.1).all()
+
+
 def _chains_and_waters(box, bonds, rng):
     """Two 20-bead chains (1 A beads, 3 A gap) along a cell diagonal, waters."""
     tv = triclinic_vectors(np.array(box, dtype=np.float32))

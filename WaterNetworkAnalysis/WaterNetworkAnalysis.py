@@ -646,6 +646,18 @@ def _pbc_transformation(
     return transform
 
 
+class _AlignTrajNoBox(mda.analysis.align.AlignTraj):
+    """``AlignTraj`` that writes frames without a box.
+
+    A fitted frame is rotated, so the box of the input no longer describes
+    it, and re-wrapping with it would move waters to wrong images.
+    """
+
+    def _single_frame(self):
+        self._ts.dimensions = None
+        super()._single_frame()
+
+
 def __align_mda(
     mob: mda.Universe,
     pdb_to_align_to: str,
@@ -670,7 +682,7 @@ def __align_mda(
     ref: mda.Universe = mda.Universe(pdb_to_align_to)
     # masses of the pdb reference are guessed, so they differ from the
     # topology for e.g. hydrogen mass repartitioning
-    mda.analysis.align.AlignTraj(
+    _AlignTrajNoBox(
         mob, ref, select=align_selection, filename=output_trj_file, match_atoms=False
     ).run(step=every)
 
@@ -690,8 +702,7 @@ def align_trajectory(
 
     Before running water clustering for identification of conserved
     water molecules the trajectory should be aligned first. Alignment
-    is done via MDAnalysis. Whole
-    protein is aligned by default. To select the align reference state
+    is done via MDAnalysis. Whole protein is aligned by default. To select the align reference state
     either select an integer for ``align_target`` and specify a file name to
     which the align target will be saved to with ``align_target_file_name``
     OR set align_target to ``None`` and ``align_target_file_name`` will be read
@@ -699,11 +710,14 @@ def align_trajectory(
 
     .. versionchanged:: 0.6.0
         Periodic wrapping is undone before aligning by default
-        (``pbc=True``). For a trajectory that is already fitted, e.g. with
-        ``gmx trjconv -fit`` or by an earlier alignment, this moves waters to
-        wrong periodic images and changes the extracted waters without any
-        error: pass ``pbc=False`` for such input. ``align_target`` defaults
-        to the first frame (0) instead of the last (-1).
+        (``pbc=True``). The aligned trajectory is written without a box,
+        since its rotated frames no longer match the input box, so it can be
+        aligned again with the defaults. A trajectory fitted by another tool
+        (e.g. ``gmx trjconv -fit``) or by a version before 0.6.0 keeps its
+        box: aligning it with ``pbc=True`` moves waters to wrong periodic
+        images and changes the extracted waters without any error, so pass
+        ``pbc=False`` for such input. ``align_target`` defaults to the first
+        frame (0) instead of the last (-1).
         ProBiS alignment and the ``align_mode`` and ``probis_exec``
         arguments were removed; alignment is always done with MDAnalysis.
         Callers passing ``align_target`` or later arguments by position
@@ -719,10 +733,12 @@ def align_trajectory(
     the box the simulation wrote. Notes:
 
         - The input must be a raw (not yet fitted) trajectory with box
-          dimensions; frames without a box are left unchanged. Pass
-          ``pbc=False`` for a trajectory that is already fitted (e.g. with
-          ``gmx trjconv -fit``), since its box no longer matches the
-          coordinates and waters would be moved to wrong images.
+          dimensions, or have no box: frames without a box are left
+          unchanged, which makes the box-less output of this function safe
+          to align again. Pass ``pbc=False`` for a trajectory fitted by
+          another tool (e.g. ``gmx trjconv -fit``) or by a version before
+          0.6.0, since its box no longer matches the coordinates and waters
+          would be moved to wrong images.
         - The radius later used to select waters must be smaller than half
           the shortest periodic image distance of the box.
         - Pass the site as ``pbc_center`` (e.g. the active site residues or
@@ -755,7 +771,8 @@ def align_trajectory(
         align_selection (str, optional): Selection to align to. Defaults
             to "protein".
         pbc (bool, optional): Undo periodic wrapping before aligning. Must
-            be False for an already fitted trajectory. Defaults to True.
+            be False for a trajectory fitted by another tool or by a version
+            before 0.6.0. Defaults to True.
         pbc_center (str | None, optional): Selection around whose centre the
             waters are placed when ``pbc`` is True. Defaults to None, which
             uses ``align_selection``.
@@ -836,12 +853,15 @@ def align_and_extract_waters(
 
     .. versionchanged:: 0.6.0
         Periodic wrapping is undone before aligning by default
-        (``pbc=True``), see :py:meth:`align_trajectory`. For a trajectory
-        that is already fitted, e.g. with ``gmx trjconv -fit`` or by an
-        earlier alignment, this moves waters to wrong periodic images and
-        changes the extracted waters without any error: pass ``pbc=False``
-        for such input. ``align_target`` defaults to the first frame (0)
-        instead of the last (-1).
+        (``pbc=True``), see :py:meth:`align_trajectory`. The aligned
+        trajectory is written without a box, since its rotated frames no
+        longer match the input box, so it can be aligned again with the
+        defaults. A trajectory fitted by another tool
+        (e.g. ``gmx trjconv -fit``) or by a version before 0.6.0 keeps its
+        box: aligning it with ``pbc=True`` moves waters to wrong periodic
+        images and changes the extracted waters without any error, so pass
+        ``pbc=False`` for such input. ``align_target`` defaults to the first
+        frame (0) instead of the last (-1).
         ProBiS alignment and the ``align_mode`` and ``probis_exec``
         arguments were removed; alignment is always done with MDAnalysis.
         Callers passing ``align_target`` or later arguments by position
@@ -885,8 +905,9 @@ def align_and_extract_waters(
         HW (str | None, optional): Name of the hydrogen atom. If ``None`` it
             will be determined automatically. Defaults to None.
         pbc (bool, optional): Undo periodic wrapping before aligning, see
-            :py:meth:`align_trajectory`. Must be False for an already fitted
-            trajectory. Defaults to True.
+            :py:meth:`align_trajectory`. Must be False for a trajectory
+            fitted by another tool or by a version before 0.6.0. Defaults to
+            True.
         pbc_center (str | None, optional): Selection around whose centre the
             waters are placed when ``pbc`` is True. Defaults to None, which
             uses ``align_selection``.
