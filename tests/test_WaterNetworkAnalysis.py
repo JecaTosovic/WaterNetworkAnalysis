@@ -184,9 +184,9 @@ def test_make_results_pdb_no_waters():
         make_results_pdb_MDA(*no_waters, "empty.pdb")
     make_results_pdb_MDA(*no_waters, "p.pdb", protein_file=PROTEIN_PDB, ligand_name="UBY")
     u = mda.Universe("p.pdb")
-    assert len(u.atoms) == len(
-        mda.Universe(PROTEIN_PDB).select_atoms("protein or resname UBY")
-    )
+    src = mda.Universe(PROTEIN_PDB)
+    assert len(u.atoms) == len(src.select_atoms("protein or resname UBY"))
+    npt.assert_allclose(u.dimensions, src.dimensions)
 
 
 def test_read_results_and_make_pdb():

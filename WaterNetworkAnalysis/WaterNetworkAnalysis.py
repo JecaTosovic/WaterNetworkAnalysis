@@ -390,7 +390,9 @@ def make_results_pdb_MDA(
         if not groups:
             msg = "no waters and no protein or ligand atoms to write"
             raise ValueError(msg)
-        mda.Merge(*groups).atoms.write(output_fname or f"final_results_{mode}.pdb")
+        newU = mda.Merge(*groups)
+        newU.dimensions = us.dimensions
+        newU.atoms.write(output_fname or f"final_results_{mode}.pdb")
         return
     if len(waterH1) == 0:
         waterH1 = waterH2 = [[]] * n_residues
