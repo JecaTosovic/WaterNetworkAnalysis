@@ -176,6 +176,7 @@ def calculate_oxygen_density_map(
     SOL: str | None = None,
     OW: str | None = None,
     output_name: str = "water.dx",
+    sigma: float = 1.52,
 ) -> Density:
     """Generate oxygen density maps.
 
@@ -200,14 +201,25 @@ def calculate_oxygen_density_map(
             be determined automatically. Defaults to None.
         output_name (str, optional): name of the output file, it should
             end with '.dx' . Defaults to "water.dx".
+        sigma (float, optional): width (standard deviation), in Angstrom,
+            of the Gaussian used to smooth the oxygen histogram; 0 means no
+            smoothing. Peaks closer than about ``2 * sigma`` merge into
+            one, so with the default, sites at hydrogen-bond distance
+            (~2.8 Angstrom) may not be resolved; use about 1 Angstrom or
+            less to separate them. Defaults to 1.52, the oxygen van der
+            Waals radius.
 
     Returns:
         Density:
-            returns MDA Density object containing the density map
+            returns MDA Density object containing the density map, the
+            same grid that is written to ``output_name``: the smoothed
+            oxygen occupancy scaled so that its maximum is 1. Contour
+            levels are therefore relative to the highest peak and are not
+            comparable between runs.
 
     Raises:
-        ValueError: if ``every`` is not positive or no water oxygens are
-            found around ``selection_center``.
+        ValueError: if ``every`` is not positive, ``sigma`` is negative or
+            no water oxygens are found around ``selection_center``.
 
     Example::
 
@@ -223,6 +235,9 @@ def calculate_oxygen_density_map(
     """
     if every < 1:
         msg = "every must be a positive integer"
+        raise ValueError(msg)
+    if sigma < 0:
+        msg = "sigma must not be negative"
         raise ValueError(msg)
     if topology:
         u: mda.Universe = mda.Universe(topology, trajectory)
@@ -258,11 +273,8 @@ def calculate_oxygen_density_map(
     if D.results.density.grid.sum() == 0:
         msg = f"no water oxygens found within {dist} Angstrom of {selection_center}"
         raise ValueError(msg)
-    # oxygen vdw radius
-    vdw_radius = 1.52
-    sigma = vdw_radius / delta
     probability_density = D.results.density.grid / D.results.density.grid.sum()
-    smoothed_density = gaussian_filter(probability_density, sigma)
+    smoothed_density = gaussian_filter(probability_density, sigma / delta)
     smoothed_density = smoothed_density / np.max(smoothed_density)
     # Put smoothed density into a Density object
     smoothed_density_obj = Density(

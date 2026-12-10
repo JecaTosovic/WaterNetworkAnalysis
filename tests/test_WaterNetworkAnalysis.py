@@ -260,6 +260,30 @@ def test_calculate_oxygen_density_map():
     assert density.grid.max() == pytest.approx(1.0)
 
 
+def test_density_map_sigma_resolves_hydrogen_bonded_sites():
+    # two water oxygens at hydrogen-bond distance: x = 0 and x = 2.8
+    u = mda.Universe(_write_waters("w.pdb"))
+    u.residues[1].atoms.translate([-0.2, 0.0, 0.0])
+    u.atoms.write("w.pdb")
+    center = np.array([1.5, 0.0, 0.0])
+
+    def profile(**kwargs):
+        grid = calculate_oxygen_density_map(
+            center, "w.pdb", dist=5, delta=0.2, **kwargs
+        ).grid
+        _, j, k = np.unravel_index(grid.argmax(), grid.shape)
+        return grid[:, j, k]  # along x, through both sites
+
+    def n_maxima(p):
+        return np.count_nonzero((p[1:-1] > p[:-2]) & (p[1:-1] > p[2:]))
+
+    assert n_maxima(profile()) == 1
+    assert n_maxima(profile(sigma=1.0)) == 2
+    assert np.count_nonzero(profile(sigma=0)) == 2
+    with pytest.raises(ValueError, match="sigma"):
+        calculate_oxygen_density_map(center, "w.pdb", sigma=-1)
+
+
 def test_extract_waters_from_trajectory():
     center = get_center_of_selection(
         get_selection_string_from_resnums(ACTIVE_SITE_RESNUMS),
