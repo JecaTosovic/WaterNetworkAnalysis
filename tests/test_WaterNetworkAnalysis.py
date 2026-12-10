@@ -114,6 +114,41 @@ def test_make_results_pdb_categorise_with_protein_and_ligand():
     assert waters.resids.min() > kept.resids.max()
 
 
+def test_make_results_pdb_keeps_protein_metadata():
+    make_results_pdb_MDA(
+        ["FCW"], *_water_arrays(1), "out.pdb", protein_file=PROTEIN_PDB, ligand_name="UBY"
+    )
+    src = mda.Universe(PROTEIN_PDB)
+    u = mda.Universe("out.pdb")
+    kept = u.select_atoms("not resname SOL")
+    expected = src.select_atoms("protein or resname UBY")
+    for attr in ("chainIDs", "segids", "elements", "record_types", "altLocs"):
+        npt.assert_array_equal(getattr(kept, attr), getattr(expected, attr))
+    npt.assert_array_equal(kept.occupancies, expected.occupancies)
+    npt.assert_array_equal(kept.tempfactors, expected.tempfactors)
+    assert set(kept.select_atoms("resname UBY").record_types) == {"HETATM"}
+    waters = u.select_atoms("resname SOL")
+    assert list(waters.elements) == ["O", "H", "H"]
+    assert set(waters.record_types) == {"HETATM"}
+    assert set(waters.chainIDs) == {"W"}
+    npt.assert_allclose(u.dimensions, src.dimensions)
+
+
+def test_make_results_pdb_several_ligand_resnames():
+    make_results_pdb_MDA(
+        ["FCW"],
+        *_water_arrays(1),
+        "out.pdb",
+        protein_file=PROTEIN_PDB,
+        ligand_name="UBY ZN CA",
+    )
+    u = mda.Universe("out.pdb")
+    assert len(u.select_atoms("resname UBY")) > 0
+    ions = u.select_atoms("resname ZN CA")
+    assert sorted(ions.elements) == ["Ca"] * 4 + ["Zn"]
+    assert set(ions.record_types) == {"HETATM"}
+
+
 def test_make_results_pdb_oxygen_only():
     ox, H1, H2 = _water_arrays(2)
     make_results_pdb_MDA(["onlyO", "onlyO"], ox, [], [], "o.pdb", mode="cathegorise")

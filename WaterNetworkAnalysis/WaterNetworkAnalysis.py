@@ -291,6 +291,9 @@ def make_results_pdb_MDA(
     Waters are labeled based on their hydrogen orientations (FCW for
     fully conserved, HCW for half conserved and WCW for weakly
     conserved). Uses MDAnalysis for construction of the pdb file.
+    Waters are written as HETATM records in chain ``W``; the protein and
+    ligand keep the chain IDs, elements, record types, B-factors and unit
+    cell of ``protein_file``.
     First 4 arguments of the function can be read from the results file
     by using cws.utils.read_results() or directly from the
     ``cws.water_clustering.WaterClustering`` class.
@@ -312,6 +315,9 @@ def make_results_pdb_MDA(
             trajectory used for calculation of conserved waters. If None no
             protein is saved. Defaults to None.
         ligand_name (str | None, optional): residue name of the ligand.
+            Several space-separated residue names are accepted, e.g.
+            ``"UBY ZN CA"``. Only protein atoms and these residues are
+            kept, so ions and cofactors are dropped unless named here.
             If None no ligand is saved. Defaults to None.
         mode (str, optional): mode in which conserved waters will be
             saved. Options:
@@ -393,9 +399,20 @@ def make_results_pdb_MDA(
     waters.add_TopologyAttr("type", [n[0] for n in names])
     waters.add_TopologyAttr("resname", resnames)
     waters.add_TopologyAttr("resid", range(first_resid, first_resid + n_residues))
+    # Merge keeps only attributes every group has, so give the waters all the
+    # PDB ones or they are dropped from the protein and ligand too
+    waters.add_TopologyAttr("elements", [n[0] for n in names])
+    waters.add_TopologyAttr("record_types", ["HETATM"] * len(names))
+    waters.add_TopologyAttr("occupancies", [1.0] * len(names))
+    waters.add_TopologyAttr("chainIDs", ["W"] * len(names))
+    waters.add_TopologyAttr("segids", ["W"])
+    for attr in ("tempfactors", "altLocs", "icodes", "formalcharges"):
+        waters.add_TopologyAttr(attr)
     waters.atoms.positions = np.array(positions, dtype=float)
     waters.add_TopologyAttr("bonds", bonds)
     newU = mda.Merge(*groups, waters.atoms)
+    if protein_file is not None:
+        newU.dimensions = us.dimensions
     if output_fname is None:
         output_fname = f"final_results_{mode}.pdb"
     newU.atoms.write(output_fname)
@@ -1071,6 +1088,9 @@ def read_results_and_make_pdb(
             reference structure trajectory has been aligned to. If None no
             protein is saved. Defaults to "aligned.pdb".
         ligand_name (str | None, optional): Residue name for the ligand.
+            Several space-separated residue names are accepted, e.g.
+            ``"UBY ZN CA"``. Only protein atoms and these residues are
+            kept, so ions and cofactors are dropped unless named here.
             If none is given, no ligand is extracted and
             visualised/saved in the pdb file. Defaults to None.
         output_fname (str | None, optional): Name of the output file
