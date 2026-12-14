@@ -4,93 +4,129 @@ PyMOL plugin
 .. _ConservedWaterSearch examples: https://conservedwatersearch.readthedocs.io/en/latest/examples.html
 .. _ConservedWaterSearch documentation: https://conservedwatersearch.readthedocs.io/en/latest/conservedwaters.html
 
-This plugin provides tools for identification, classification and analysis of
-conserved water molecules and their networks from molecular dynamics
-simulation trajectories.
+This plugin provides tools for identification, classification and
+analysis of conserved water molecules and their networks from
+molecular dynamics simulation trajectories. For its installation see
+:ref:`installation:PyMOL plugin installation`.
 
-The main interface consists of the following sections:
+.. figure:: figs/PyMOLpluginWindow.png
+   :alt: The plugin window
 
-Input Options
--------------
+   The plugin window with **From files** input and the
+   **Conserved Water Search** tab.
 
-Input trajectories **MUST** be aligned and centered before analysis. The
-plugin will not perform any alignment or centering. If the system is
-centered on the protein, it usually works well. However, in instances
-where the area of interest is close to the edge of the simulation box,
-system should be centered on the position of the center of mass of the area of
-interest.
+The plugin is opened from PyMOL's Plugin menu with
+**Water Network Analysis Plugin**. If a package it needs is missing or
+too old, a message lists the problem first. Its
+**Install Dependencies** button installs the packages into the Python
+environment PyMOL runs in, with the command shown in the message;
+PyMOL has to be restarted afterwards.
 
-**Selection Input Type**: Choose the type of input you want to provide. Options include:
+Work through the window from the top: choose the input under
+**System input**, choose the waters under **Water selection**, then
+run a calculation from the **Conserved Water Search** or
+**Water Density Map** tab. With **PyMOL selection** or **From files**
+input the window has two columns, the input settings on the left and
+the tabs on the right. With **From CWS input data file** it has one
+column without **Water selection**, and with **Restart clustering**
+only **System input** and the **Restart** button are shown.
+
+Hover over a field, its label or the **?** next to it for a short
+explanation. **Instructions for use** opens this page.
+**Bibliography** shows the paper to cite, with a link to its DOI and
+its BibTeX, which **Copy BibTeX to clipboard** copies.
+
+Decimal fields take a dot as the decimal point; a typed comma is
+taken as one. Files the plugin writes are named in fields with a
+**Browse** button. A name without a folder is written to PyMOL's
+current directory, which PyMOL's ``cd`` command changes; hover over
+the row to see the full path.
+
+System input
+------------
+
+Input trajectories **MUST** be aligned and centered before analysis.
+The plugin will not perform any alignment or centering. If the system
+is centered on the protein, it usually works well. However, in
+instances where the area of interest is close to the edge of the
+simulation box, the system should be centered on the position of the
+center of mass of the area of interest.
+
+Choose the type of input in the drop-down list at the top of
+**System input**. The rows below it change with the choice:
 
 .. tabs::
 
-  .. tab:: **PyMOL Selection**
+  .. tab:: **PyMOL selection**
 
-    A PyMOL selection is first exported to a PDB file and water
-    molecules are extracted via the water selection panel with
+    Use a trajectory loaded in PyMOL as an object with one state per
+    snapshot.
+
+    **PyMOL selection which contains the whole system**: choose the
+    PyMOL object or named selection that holds the whole system,
+    waters included, in all its states. The list shows the objects
+    and selections present when it is opened. The selection is
+    exported to a PDB file and the waters are extracted from it with
     MDAnalysis.
 
-    **PyMOL Selection**: Enter the name of the PyMOL object or a
-    selection string which contains waters (can contain other elements
-    as well) in your PyMOL window. It is recommended that the selection
-    includes both the system and the water molecules of interest.
+  .. tab:: **From files**
 
-    **Test Input**: Click this button to test the provided input.
+    Read the trajectory from files. This is the default input.
 
-  .. tab:: **From Files**
-
-    Provide trajectory and topology files.
-
-    **Trajectory and Topology Files**: Browse and select the appropriate
-    files for your analysis. For list of supported file types check
+    **Trajectory file** and **Topology file**: type the file names or
+    use **Browse**. For the list of supported file types check the
     MDAnalysis documentation `here
     <https://docs.mdanalysis.org/stable/documentation_pages/coordinates/init.html#supported-coordinate-formats>`_.
-    File formats that can contain both trajectory and topology data such
-    as PDB, should only be provided using trajectory field.
+    File formats that can contain both trajectory and topology data,
+    such as PDB, should only be provided in **Trajectory file**; leave
+    **Topology file** empty.
 
-    **Every Nth Frame**: Specify how many frames to skip for analysis.
+    **Every Nth frame**: use every Nth snapshot of the trajectory, for
+    example every 5th with 5. The default, 1, uses all snapshots.
 
-    **Test Input**: Click this button to test the provided input.
+  .. tab:: **From CWS input data file**
 
-  .. tab:: **CWS Input**
+    Cluster waters saved before with **Export CWS input data** (see
+    `Water selection`_) or prepared in another way. The
+    **Water Density Map** tab cannot be used with this input.
 
-    Use a pre-existing ConservedWaterSearch (CWS) input file. Provide the clustering data set and specify the number of frames.
-
-    **CWS input data file**: Browse and select the CWS input data file.
-    This data file should contain the clustering data set. If only
-    oxygens are clustered every row should contain the x, y, and z
-    coordinates of oxygen atoms for every frame to be studied. For
-    analysis of water types (recommended) each row should contain the
-    x, y, and z coordinates of oxygen and hydrogen atoms. For more
-    information see `ConservedWaterSearch examples`_.
-    A CWS input data file can be generated when providing a PyMOL
-    selection or trajectory and topology files by using the **Export CWS
-    Input Data** button in the **Water Selection** section.
-
-    **Number of snapshots**: Number of snapshots in the trajectory used
-    to generate the CWS input data file.
-
-  .. tab:: **Restart**
-
-    Restart a previous water clustering analysis. Provide the partial
-    results file and CWS restart data file for restarting the analysis.
-
-    **Partial Results File**: Browse and select the partial results file
-    for restarting the analysis. This file should contain the partial
-    results of the clustering analysis. For more information see
+    **CWS input data file**: each row is one water in one snapshot:
+    the x, y and z coordinates of its oxygen, followed by the x, y and
+    z components of its two oxygen-hydrogen vectors. A file with the
+    oxygen coordinates only (3 numbers per row) can be clustered with
+    **onlyO** only. For more information see
     `ConservedWaterSearch examples`_.
 
-    **CWS restart data file**: Browse and select the CWS restart data
-    file. This file has the same structure as CWS input data file.
-    This data file should contain the clustering data set. If only
-    oxygens are clustered every row should contain the x, y, and z
-    coordinates of oxygen atoms for every frame to be studied. For
-    analysis of water types (recommended) each row should contain the
-    x, y, and z coordinates of oxygen and hydrogen atoms. For more
-    information see `ConservedWaterSearch examples`_.
+    **Number of snapshots**: type the number of snapshots the file was
+    made from.
 
-Water Selection
+  .. tab:: **Restart clustering**
+
+    Continue a clustering run that did not finish, from
+    **Partial results file** and **Clustering restart data file**,
+    with the **Restart** button. See
+    `Restarting an interrupted run`_.
+
+**Number of snapshots** is the number of trajectory snapshots the
+waters come from. It must match the data: the clustering settings are
+derived from it, and a wrong number gives wrong results. With
+**PyMOL selection** and **From files** input leave **Automatic**
+ticked, and the plugin counts the snapshots: the states of the PyMOL
+object, or the snapshots read with **Every Nth frame**. A clustering
+run from these two inputs needs at least 10 snapshots.
+
+**Test Input** (with **PyMOL selection** and **From files** input)
+reads the input and checks it. It warns if there are fewer than 20 or
+more than 500 snapshots; between 20 and 500 are recommended, and with
+more the clustering can take days or weeks. It also warns if the RMSD
+of the protein atoms between the first and the last snapshot, without
+fitting, is above 10 Å, as the trajectory is then probably not
+aligned and centered. Otherwise it reports that the input seems to be
+OK.
+
+Water selection
 ---------------
+
 This section provides guidance on selecting water molecules for
 analysis. Proper water selection ensures that the analysis focuses on
 relevant waters in your structure. Users should take great care when
@@ -103,131 +139,235 @@ tend to diffuse freely. If results are produced from these waters,
 especially those classified as WCW type, exercise caution when
 interpreting the data.
 
-- **Water Selection Center**: Choose the method for selecting the center
-  of water molecules selection. Options include:
+The waters are selected in each snapshot by the position of their
+oxygen. **Center of water selection** sets how:
 
 .. tabs::
 
-  .. tab:: **Geometric Mean**
+  .. tab:: **Geometric mean of selection**
 
-    Provide a MDAnalysis selection string. The geometric mean of the
-    selected atoms will be used as the center. This selection is handled
-    by MDAnalysis whose selection language is similar in most instances
-    but not identical to PyMOL. For more information see `MDanalysis
-    <https://docs.mdanalysis.org/stable/documentation_pages/selections.html#simple-selections>`_.
+    Waters within **Water selection radius** of the geometric mean of
+    the atoms in **Selection string**, computed in each snapshot.
 
-  .. tab:: **XYZ**
+  .. tab:: **Any atom in selection**
 
-    Specify the x, y, and z coordinates for center of water selection.
+    Waters within **Water selection radius** of any atom in
+    **Selection string**. The density map does not support this
+    option: it warns and uses the geometric mean of the selection.
 
+**Selection string**: the atoms, residues or ligand around which
+waters are selected, for example ``resname UBX`` or
+``resname VAL and resid 50``. This selection is handled by MDAnalysis,
+whose selection language is similar in most instances but not
+identical to PyMOL's. For more information see `MDAnalysis
+<https://docs.mdanalysis.org/stable/documentation_pages/selections.html#simple-selections>`_.
+
+**Solvent residue name**, **Water\'s oxygen atom name** and
+**Water\'s hydrogen atom name**: with **automatic selection** ticked,
+as by default, waters are found by common water residue names and
+their atoms by element. Untick it to give the name used in your
+files, for example ``WAT`` or ``HOH`` for the residue. The hydrogen
+name is also tried with 1 and 2 appended. Unless **onlyO** is ticked,
+every water selected must have exactly two hydrogens.
+
+**Water selection radius**: in Å, 12 by default.
+
+**Test Selection** first makes the checks of **Test Input**. It then
+checks **Selection string** and selects the waters in the last
+snapshot. If no waters are found, or a water does not have two
+hydrogens, it says so. Otherwise it shows the last snapshot as a
+cartoon (object ``test_snapshot01``) and the waters found
+(``test_selection01``) in the PyMOL viewer. Both objects are deleted
+when the message is closed.
+
+**Export CWS input data** asks for a file name and writes the selected
+waters of every snapshot used to that file, in the format described
+for **From CWS input data file**. If **onlyO** is ticked in the
+**Conserved Water Search** tab, only the oxygen coordinates are
+written. It needs at least 10 snapshots. The file can later be
+clustered with **From CWS input data file** input and the same
+**Number of snapshots**.
+
+Conserved Water Search
+----------------------
+
+Compute conserved waters and classify them into Fully, Half or Weakly
+Conserved water molecules. More information can be found in the
+`ConservedWaterSearch documentation`_.
+
+**Clustering method**. Choose the clustering method. Options include:
 
 .. tabs::
-  .. tab:: **Key Residue and Atom Names**
 
-    Users can provide residue name assigned to water molecules, as well
-    as the atom names for oxygen and hydrogen atoms in water molecules.
-    Alternatively, the plugin offers an automatic option, which attempts
-    to identify water residue names and atom names using conventions
-    from widely-used MD engines and tools.
+  .. tab:: **Quick Multi Stage ReClustering**
 
-    **Solvent Residue Name**: Specify the name of the solvent residue or
-    opt for automatic detection.
+    QMSRC, the default. The best ratio of quality and speed.
 
-    **Water Oxygen Atom Name**: Specify the name of the water oxygen or
-    opt for automatic detection.
+  .. tab:: **Multi Stage ReClustering**
 
-    **Water Hydrogen Atom Name**: Specify the name of the water hydrogen or
-    opt for automatic detection.
+    MSRC. Very slow, but very accurate.
 
-**Distance**: Specify the distance from the center for water selection
-inside which waters shall be selected for analysis.
+  .. tab:: **Single Clustering**
+
+    SC. Very fast, but not very accurate. Might work well for buried
+    binding sites.
+
+With either multi stage method the box
+**Multi Stage ReClustering Options** is shown.
+**Lower MinSamp Percentage** (0.25 by default) sets the range of the
+minimum samples value MinSamp: from the number of snapshots down to
+this fraction of it. **Every MinSamp** (1 by default) is the step
+within that range. **xi values for clustering** is the list of xi
+values for OPTICS. With **Single Clustering** the box
+**Single Clustering Options** is shown instead, with
+**Minimum Samples** (0.8 by default), a fraction of the number of
+snapshots, and **Xi** (0.05 by default) for OPTICS. The xi fields are
+hidden with HDBSCAN.
+
+These options are best left as they are. For a large number of
+snapshots (>1000) it is recommended to increase the value of
+**Every MinSamp** to not more than 10% of the number of snapshots (if
+using QMSRC or MSRC).
+
+**Clustering algorithm**. Choose the clustering algorithm. Options
+include:
 
 .. tabs::
-  .. tab:: Buttons
 
-    **Test Selection**: Click this button to test the water selection.
+  .. tab:: **HDBSCAN**
 
-    **Export CWS Input Data**: Click this button to export the CWS input data to a file.
+    The default. Faster, but produces slightly worse clusters.
 
-Compute results
----------------
+  .. tab:: **OPTICS**
 
-.. tabs::
+    Slightly slower, but produces slightly better clusters.
 
-   .. tab:: Water Clustering
+**Select Water Types**: select the types of water molecules for
+clustering. In principle users should choose **FCW**, **HCW** and
+**WCW**, as by default. In some cases it might make sense to leave
+**WCW** out. This will also reduce the time for the analysis by about
+a third. For more information see
+`ConservedWaterSearch documentation`_. The **onlyO** option clusters
+only oxygen atoms without considering hydrogen orientation data;
+ticking it unticks the other three.
 
-     Compute conserved waters and classify them into Fully, Half or
-     Weakly Conserved water molecules. More information can be found in
-     the `ConservedWaterSearch documentation`_.
+**Advanced Settings** opens a dialog with the further settings of the
+clustering, each with its own **?** explanation. While it is open,
+the plugin window cannot be used. **OK** checks the values and keeps
+them, **Cancel** returns to the values the dialog had when it was
+opened, and **Restore Defaults** fills in the default values. Users
+are discouraged to change the default values for the advanced
+settings, except for the number of threads under **njobs**.
 
-     - **Clustering Method**. Choose the clustering method. Options include:
+.. note:: Number of threads: using more than 1 thread will often
+   decrease the performance of the clustering procedure. Only use more
+   than 1 thread if you have a very large system (thousands of frames)
+   or a large selection of water molecules per frame.
 
-     .. tabs::
+**Output files**: **Clustering results filename** (by default
+``Clustering_results.dat``) receives the run's settings and the waters
+found, written while the run goes on.
+**Clustering restart data filename** (by default
+``restart_data.dat``) receives the data still to be clustered; it is
+only needed for restarting. Both names are required. If a file
+exists, the plugin asks before overwriting it.
 
-        .. tab:: **QMSRC**
+**Compute Conserved Waters** starts the run.
 
-          Quick Multi-Stage Re-Clustering procedure.
-          The best ratio of quality and speed.
+Running a clustering
+--------------------
 
-        .. tab:: **MSRC**
+A progress window shows the reading of the input and then how many
+waters have been clustered. With **PyMOL selection** or
+**From files** input the last snapshot of the system is loaded into
+PyMOL when the clustering starts. Every second, the waters found so
+far are drawn in the PyMOL viewer, so the results appear while the run
+goes on (see `Results in PyMOL`_).
 
-          Multi-Stage Re-Clustering procedure.
-          Very slow, but very accurate.
+While a run goes on, the fields and buttons of the plugin window are
+locked, except **Instructions for use** and **Bibliography**. When the
+run has finished, a message says so and the view is centered on the
+waters found.
 
-        .. tab:: **SC**
+To stop a run, click **Cancel** in the progress window and confirm.
+Once the clustering has started, the plugin asks whether to delete
+what the run has drawn in PyMOL; **No** keeps it. The results files
+are kept either way and can be used to continue the run (see
+`Restarting an interrupted run`_). A clustering step in progress
+finishes in the background; a new run can be started once it has
+stopped.
 
-          Single Clustering.
-          Very fast, but not very accurate. Might work well for buried
-          binding sites.
+Closing the plugin window during a run asks whether to stop the run.
+**Yes** stops it, deletes what it has drawn and closes the window. If
+a run ends with an error, the error is shown and what the run has
+drawn is deleted.
 
-     - **Clustering Algorithm**. Choose the clustering algorithm.
-       Options include:
+Results in PyMOL
+----------------
 
-     .. tabs::
+Each water found is a separate object, named after its type with a
+number: ``FCW1``, ``FCW2``, ..., ``HCW1``, ..., ``WCW1``, ..., and
+``O_clust1``, ... for **onlyO** runs. Names already in use in PyMOL
+are skipped, so the waters of an earlier run stay. FCW are drawn as
+firebrick, HCW as sky blue and WCW as lime green sticks. An HCW or WCW
+site found with several orientations is one object with all its
+hydrogens; in such an HCW the conserved hydrogen, ``H1``, is red.
+**onlyO** results are small oxygen spheres.
 
-        .. tab:: **HDBSCAN**
+With **PyMOL selection** or **From files** input the last snapshot is
+loaded as ``aligned_01``, with only its organic molecules (ligands)
+shown, as licorice with magenta carbons. Its polymer (the protein) is
+shown as a gray, half transparent surface in ``protein_surface_01``.
+With **From CWS input data file** input and on a restart no snapshot
+is loaded. Here and elsewhere on this page, if a numbered object name
+is already taken in PyMOL, the next free number is used.
 
-          Faster, but produces slightly worse clusters.
+Restarting an interrupted run
+-----------------------------
 
-        .. tab:: **OPTICS**
+A clustering run that was canceled or ended prematurely can be
+continued from its output files:
 
-          Slightly slower, but produces slightly better clusters.
+1. Choose **Restart clustering** under **System input**.
+2. **Partial results file**: the file the run wrote as
+   **Clustering results filename**.
+3. **Clustering restart data file**: the file the run wrote as
+   **Clustering restart data filename**. It has the same format as a
+   CWS input data file.
+4. Click **Restart**.
 
-     **Water Types for Clustering**: Select the types of water molecules
-     for clustering. In principle users should choose ``FCW``, ``HCW`` and
-     ``WCW``. In some cases it might make sense to leave ``WCW`` out. This
-     will also reduce the time for the analysis by about a third. For more
-     information see `ConservedWaterSearch documentation`_. ``OnlyO``
-     option clusters only oxygen atoms without considering hydrogen
-     orientation data.
+The run continues with the settings stored in the partial results
+file; the tabs are hidden and their settings are not used. It writes
+to the same two files. The waters of the partial results are drawn
+together with the new ones. Progress, canceling and closing work as
+for a new run.
 
-     **Clustering Options**: Depending on the chosen method, provide the
-     necessary parameters. Best to leave as is. For large number of snapshots
-     (>1000) it is recommended to increase the value of ``EveryMinsamp`` to
-     not more than 10% of the number of snapshots (if using QMSRC or MSRC).
+Water Density Map
+-----------------
 
-     **Compute Clustering Button**: Click this button to start the clustering
-     analysis.
+Computes oxygen density maps by binning the location of oxygen atoms
+to a 3D grid. After the histogram has been computed, results are
+convolved with a gaussian whose width is defined by the oxygen van der
+Waals radius, and scaled so that the highest value is 1. The tab can
+be used with **PyMOL selection** and **From files** input. It takes
+the oxygens within **Water selection radius** of the geometric mean of
+**Selection string**, with the other settings of **System input** and
+**Water selection**.
 
-     **Advanced Settings**
+**Density grid bin size**: in Å, 0.4 by default.
 
-     Users are discouraged to change the default values for the advanced
-     settings, except for number of threads setting under ``njobs``.
+**Water density output file name**: the DX file the map is written
+to, ``water.dx`` by default. If it exists, the plugin asks before
+overwriting it.
 
-     .. note:: Number of threads: using more thread than 1 will often decrease the performance of the clustering procedure. Only use more than 1 thread if you have a very large system (thousands of frames) or a large selection of water molecules per frame.
+**Adjust the isomesh value (0-1)**: the contour level of the map, as a
+fraction of its highest value, 0.55 by default. Use the slider or type
+the value in the field next to it. It can also be used after the map
+has been computed, and it will update the last computed map.
 
-   .. tab:: Water Densty Map
-
-      Computes oxygen density maps by binning the location of oxygen atoms to a
-      3D grid. After the histogram has been computed, results are convolved with
-      a gaussian whose width is defined by the oxygen van der Waals radius. Use
-      the isomesh slider to adjust the isomesh value for the density map. The
-      slider can also be used after the map has been computed.
-
-      **Grid Bin (Delta)**: Specify the bin size for the density map.
-
-      **Output File Name**: Specify the name of the output file for the density map.
-
-      **Compute Density Map Button**: Click this button to calculate the oxygen density map.
-
-      **Isomesh Value Slider**: Adjust the slider to change the isomesh value for the density map. It can be used after the density map was computed, and it will update the computed map.
+**Calculate Oxygen Density Map** computes the map. PyMOL does not
+respond until it is done; a message then says so. The map is loaded as
+``Oxygen_density01`` and drawn as the isomesh ``water_map01``, and the
+view is centered on the selection. With **From files** input the last
+snapshot is loaded as ``system01`` with its solvent hidden; with
+**PyMOL selection** input PyMOL goes to the last state.

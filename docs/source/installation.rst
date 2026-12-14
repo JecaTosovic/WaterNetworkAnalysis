@@ -120,13 +120,16 @@ Installation Steps
         conda install -c conda-forge WaterNetworkAnalysis
 
 
-6. **Install the WaterNetworkAnalysis plugin in PyMOL**:
+5. **Install the WaterNetworkAnalysis plugin in PyMOL**:
 
-   The plugin is a single file located `here
-   <https://github.com/JecaTosovic/WNA_PyMOL_plugin>`_. In PyMOL, go to
-   `Plugin > Plugin Manager > Install New Plugin` and select the
-   ``WNA_PyMOL_plugin.py`` file from the ``WNA_PyMOL`` folder. The
-   plugin can then be accessed from the plugin drop-down menu.
+   The plugin is the ``WNA_PyMOL`` package of the `WNA_PyMOL_plugin
+   repository <https://github.com/JecaTosovic/WNA_PyMOL_plugin>`_.
+   Make a zip archive of the ``WNA_PyMOL`` directory (the repository
+   zip downloaded from GitHub also works). In PyMOL, go to
+   `Plugin > Plugin Manager > Install New Plugin > Choose file...` and
+   select the archive. ``WNA_PyMOL_plugin.py`` cannot be installed on
+   its own: the plugin is the whole ``WNA_PyMOL`` package. The plugin
+   can then be opened from `Plugin > Water Network Analysis Plugin`.
 
 Troubleshooting
 ---------------
