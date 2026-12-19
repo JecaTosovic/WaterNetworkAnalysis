@@ -122,14 +122,12 @@ Installation Steps
 
 5. **Install the WaterNetworkAnalysis plugin in PyMOL**:
 
-   The plugin is the ``WNA_PyMOL`` package of the `WNA_PyMOL_plugin
-   repository <https://github.com/JecaTosovic/WNA_PyMOL_plugin>`_.
-   Make a zip archive of the ``WNA_PyMOL`` directory (the repository
-   zip downloaded from GitHub also works). In PyMOL, go to
-   `Plugin > Plugin Manager > Install New Plugin > Choose file...` and
-   select the archive. ``WNA_PyMOL_plugin.py`` cannot be installed on
-   its own: the plugin is the whole ``WNA_PyMOL`` package. The plugin
-   can then be opened from `Plugin > Water Network Analysis Plugin`.
+   The plugin is the single file ``WNA_PyMOL/WNA_PyMOL_plugin.py`` of
+   the `WNA_PyMOL_plugin repository
+   <https://github.com/JecaTosovic/WNA_PyMOL_plugin>`_. In PyMOL, go
+   to `Plugin > Plugin Manager > Install New Plugin > Choose file...`
+   and select ``WNA_PyMOL_plugin.py``. The plugin can then be opened
+   from `Plugin > Water Network Analysis Plugin`.
 
 Troubleshooting
 ---------------
