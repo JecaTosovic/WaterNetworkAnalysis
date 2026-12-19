@@ -17,10 +17,15 @@ molecular dynamics simulation trajectories. For its installation see
 
 The plugin is opened from PyMOL's Plugin menu with
 **Water Network Analysis Plugin**. If a package it needs is missing or
-too old, a message lists the problem first. Its
-**Install Dependencies** button installs the packages into the Python
-environment PyMOL runs in, with the command shown in the message;
-PyMOL has to be restarted afterwards.
+too old, a message lists the problem first, with the command that
+installs the packages into the Python environment PyMOL runs in:
+conda, mamba or micromamba in a conda environment, pip (or uv)
+otherwise. **Install Dependencies** runs that command and
+**Copy command** copies it for a terminal; PyMOL has to be restarted
+afterwards. In a pixi environment the message only shows the
+``pixi add`` command to run in the pixi project. While a package is
+missing the plugin window does not open. If only a version is older
+than required, **Continue anyway** opens it.
 
 Work through the window from the top: choose the input under
 **System input**, choose the waters under **Water selection**, then
@@ -31,8 +36,8 @@ the tabs on the right. With **From CWS input data file** it has one
 column without **Water selection**, and with **Restart clustering**
 only **System input** and the **Restart** button are shown.
 
-Hover over a field, its label or the **?** next to it for a short
-explanation. **Instructions for use** opens this page.
+Hover over a field or its label for a short explanation.
+**Instructions for use** opens this page.
 **Bibliography** shows the paper to cite, with a link to its DOI and
 its BibTeX, which **Copy BibTeX to clipboard** copies.
 
@@ -252,7 +257,7 @@ only oxygen atoms without considering hydrogen orientation data;
 ticking it unticks the other three.
 
 **Advanced Settings** opens a dialog with the further settings of the
-clustering, each with its own **?** explanation. While it is open,
+clustering, each explained when hovered over. While it is open,
 the plugin window cannot be used. **OK** checks the values and keeps
 them, **Cancel** returns to the values the dialog had when it was
 opened, and **Restore Defaults** fills in the default values. Users
